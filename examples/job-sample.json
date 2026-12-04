@@ -1,0 +1,41 @@
+{
+  "job_id": "example-001",
+  "receptor": {
+    "chain": "A",
+    "source": "pdb",
+    "path": "receptor.pdb",
+    "description": "Target receptor protein (Chain A)"
+  },
+  "peptide": {
+    "chain": "B",
+    "source": "sequence",
+    "sequence": "RRWQWRMKKLG",
+    "description": "Target peptide sequence"
+  },
+  "binding_site_residues": [
+    "A:152",
+    "A:156",
+    "A:160",
+    "A:161"
+  ],
+  "docking": {
+    "swarms": 100,
+    "glowworms": 200,
+    "steps": 200,
+    "max_workers": 4
+  },
+  "filtering": {
+    "retain_poses": 50
+  },
+  "refinement": {
+    "decoys_per_pose": 1,
+    "max_workers": 4
+  },
+  "clustering": {
+    "peptide_rmsd_cutoff_angstrom": 2.5,
+    "diversity_floor_angstrom": 1.5
+  },
+  "output": {
+    "top_complexes": 9
+  }
+}

@@ -1,0 +1,165 @@
+"""
+Data schema and contracts for protein-peptide docking pipeline.
+
+Defines:
+- JobRequest: Input job specification
+- ReceptorSpec & PeptideSpec: Molecular input contracts
+- BindingSiteConstraints: Restraint specification
+- ManifestRecord: Stage execution artifact tracking
+"""
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import Enum
+from typing import Optional
+
+from pydantic import BaseModel, Field, validator
+
+
+class SourceType(str, Enum):
+    """Input source for molecular structure."""
+    SEQUENCE = "sequence"
+    PDB = "pdb"
+
+
+class ReceptorSpec(BaseModel):
+    """Receptor (protein) input specification."""
+    chain: str = Field(default="A", description="Chain ID in complex")
+    source: SourceType = Field(default=SourceType.PDB, description="Input source type")
+    path: Optional[str] = Field(default=None, description="Path to PDB file (if source=pdb)")
+    sequence: Optional[str] = Field(default=None, description="FASTA sequence (if source=sequence)")
+    
+    class Config:
+        use_enum_values = False
+    
+    @validator("path")
+    def validate_path(cls, v, values):
+        if values.get("source") == SourceType.PDB and not v:
+            raise ValueError("path required when source=pdb")
+        return v
+    
+    @validator("sequence")
+    def validate_sequence(cls, v, values):
+        if values.get("source") == SourceType.SEQUENCE and not v:
+            raise ValueError("sequence required when source=sequence")
+        return v
+
+
+class PeptideSpec(BaseModel):
+    """Peptide (ligand) input specification."""
+    chain: str = Field(default="B", description="Chain ID in complex")
+    source: SourceType = Field(default=SourceType.SEQUENCE, description="Input source type")
+    path: Optional[str] = Field(default=None, description="Path to PDB file (if source=pdb)")
+    sequence: Optional[str] = Field(default=None, description="FASTA sequence (if source=sequence)")
+    
+    class Config:
+        use_enum_values = False
+    
+    @validator("path")
+    def validate_path(cls, v, values):
+        if values.get("source") == SourceType.PDB and not v:
+            raise ValueError("path required when source=pdb")
+        return v
+    
+    @validator("sequence")
+    def validate_sequence(cls, v, values):
+        if values.get("source") == SourceType.SEQUENCE and not v:
+            raise ValueError("sequence required when source=sequence")
+        return v
+
+
+class DockingConfig(BaseModel):
+    """LightDock configuration parameters."""
+    swarms: int = Field(default=100, ge=1, description="Number of swarms")
+    glowworms: int = Field(default=200, ge=1, description="Glowworms per swarm")
+    steps: int = Field(default=200, ge=1, description="Simulation steps")
+    max_workers: int = Field(default=4, ge=1, description="Max parallel workers")
+
+
+class FilteringConfig(BaseModel):
+    """Pose filtering after LightDock."""
+    retain_poses: int = Field(default=50, ge=1, le=500, description="Top poses to retain for refinement")
+
+
+class RefinementConfig(BaseModel):
+    """FlexPepDock refinement configuration."""
+    decoys_per_pose: int = Field(default=1, ge=1, description="Refinement decoys per input pose")
+    max_workers: int = Field(default=4, ge=1, description="Max parallel Rosetta jobs")
+
+
+class ClusteringConfig(BaseModel):
+    """RMSD clustering configuration."""
+    peptide_rmsd_cutoff_angstrom: float = Field(
+        default=2.5, gt=0, description="Peptide RMSD threshold for clustering (Å)"
+    )
+    diversity_floor_angstrom: float = Field(
+        default=1.5, gt=0, description="Min RMSD between selected complex pairs (Å)"
+    )
+
+
+class OutputConfig(BaseModel):
+    """Output specification."""
+    top_complexes: int = Field(default=9, ge=1, le=99, description="Number of output complexes")
+
+
+class JobRequest(BaseModel):
+    """
+    Complete job specification for protein-peptide docking.
+    
+    Corresponds to PROJECT_PLAN.md § 5 (Input & Configuration Schema).
+    """
+    job_id: str = Field(description="Unique job identifier")
+    receptor: ReceptorSpec = Field(description="Receptor (protein) specification")
+    peptide: PeptideSpec = Field(description="Peptide (ligand) specification")
+    
+    binding_site_residues: Optional[list[str]] = Field(
+        default=None,
+        description='Receptor binding-site residues as ["A:152", "A:156", ...] or None for unrestricted',
+    )
+    
+    docking: DockingConfig = Field(default_factory=DockingConfig, description="LightDock parameters")
+    filtering: FilteringConfig = Field(default_factory=FilteringConfig, description="Pose filtering params")
+    refinement: RefinementConfig = Field(default_factory=RefinementConfig, description="FlexPepDock params")
+    clustering: ClusteringConfig = Field(default_factory=ClusteringConfig, description="Clustering params")
+    output: OutputConfig = Field(default_factory=OutputConfig, description="Output params")
+    
+    class Config:
+        use_enum_values = False
+        json_schema_extra = {
+            "example": {
+                "job_id": "example-001",
+                "receptor": {"chain": "A", "source": "pdb", "path": "protein.pdb"},
+                "peptide": {"chain": "B", "source": "sequence", "sequence": "RRWQWRMKKLG"},
+                "binding_site_residues": ["A:152", "A:156", "A:160", "A:161"],
+                "docking": {"swarms": 100, "glowworms": 200, "steps": 200},
+                "filtering": {"retain_poses": 50},
+                "refinement": {"decoys_per_pose": 1},
+                "clustering": {"peptide_rmsd_cutoff_angstrom": 2.5},
+                "output": {"top_complexes": 9},
+            }
+        }
+
+
+@dataclass
+class ArtifactRecord:
+    """Record of a generated artifact (file + metadata)."""
+    path: str
+    stage: str
+    sha256: Optional[str] = None
+    created_at: datetime = field(default_factory=datetime.utcnow)
+    description: str = ""
+
+
+@dataclass
+class ManifestRecord:
+    """Execution manifest for a docking run."""
+    job_id: str
+    created_at: datetime
+    input_hash: str
+    git_commit: str
+    container_digest: Optional[str] = None
+    tool_versions: dict = field(default_factory=dict)
+    artifacts: list[ArtifactRecord] = field(default_factory=list)
+    stage_status: dict = field(default_factory=dict)  # {stage_name: (status, timing)}
+    warnings: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)

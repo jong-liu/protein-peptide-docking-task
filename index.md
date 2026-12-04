@@ -4,6 +4,7 @@
 
 ## Project Documents
 
+- [Implementation Plan](PROJECT_PLAN.md)
 - [Project Blueprint](CLAUDE.md)
 - [Agent Framework](LightDock_FlexPepDock_Agent_Framework.md)
 - [Agent Prompt](LightDock_FlexPepDock_Agent_prompt.md)

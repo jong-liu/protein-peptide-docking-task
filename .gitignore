@@ -15,7 +15,38 @@ serviceAccount*.json
 # Claude Code 本地設定（含 permissions，可能記錄 token，絕不上雲）
 .claude/
 
-# 相依套件
+# Python 相依與環境
 node_modules/
 dist/
 build/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.eggs/
+venv/
+env/
+.Python
+*.egg
+
+# 測試與覆蓋率
+.pytest_cache/
+.coverage
+.tox/
+htmlcov/
+
+# IDE 與工具
+.vscode/
+.idea/
+*.code-workspace
+.mypy_cache/
+.pytype/
+
+# 資料與輸出
+runs/
+results/
+outputs/
+*.pdb
+*.cif
+*.mmcif

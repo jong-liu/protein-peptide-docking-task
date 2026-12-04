@@ -9,20 +9,27 @@
 docking（LightDock）、refinement（FlexPepDock）、評分、分群到輸出的完整流程，
 與既有的 protein-ligand（小分子）pipeline 分開維護——peptide 柔性較大，流程與工具選型不同。
 
-## 🏗️ 架構概覽（規劃中，依技術任務文件逐步落實）
+## 🏗️ 架構與執行規劃
 
-| 階段 | 用途 | 工具（選定/評估中） | 狀態 |
+可直接實作的架構、資料契約、風險、測試與分階段交付均以
+`PROJECT_PLAN.md` 為單一真實來源。三份原始需求文件保留作為設計依據：
+`protein_peptide_docking_agent_technical_tasks.md`、
+`LightDock_FlexPepDock_Agent_Framework.md` 與 `LightDock_FlexPepDock_Agent_prompt.md`。
+
+| 階段 | 用途 | 工具 / 介面 | 狀態 |
 |---|---|---|---|
-| Input Agent | 接收 receptor 結構與 peptide 序列/結構 | — | ⬜ |
-| Preprocessing | 結構修復、格式轉換 | pdbfixer（沿用既有經驗） | ⬜ |
-| Docking | 產生 protein-peptide 結合姿態 | LightDock | ⬜ |
-| Refinement | 姿態精修 | FlexPepDock（Rosetta） | ⬜ |
-| Scoring | 評分排序 | 待定 | ⬜ |
-| Clustering | 結果分群 | 待定 | ⬜ |
-| Output | 彙整輸出 | 待定 | ⬜ |
+| Phase 0 | Python package、schema、manifest、CLI、dry-run DAG | Python 3.11+ / pytest | ⬜ |
+| Phase 1 | 輸入驗證、receptor/peptide 前處理、binding-site restraint | Biopython / PDBFixer | ⬜ |
+| Phase 2 | Genuine docking、pose QC、失敗重試 | LightDock adapter | ⬜ |
+| Phase 3 | Peptide refinement、score parser、consensus scoring | Rosetta FlexPepDock | ⬜ |
+| Phase 4 | RMSD clustering、deterministic Top 9、報告 | scipy / scikit-learn | ⬜ |
+| Phase 5 | Container、SLURM、benchmark、部署文件 | Docker / Apptainer | ⬜ |
 
-詳細任務分解見 `protein_peptide_docking_agent_technical_tasks.md`、
-框架草案見 `LightDock_FlexPepDock_Agent_Framework.md` 與 `LightDock_FlexPepDock_Agent_prompt.md`。
+執行流程：Input → Preparation → Constraints → LightDock → Filtering →
+FlexPepDock → QC/Scoring → Clustering → Top 9 Selection → Report。
+
+AlphaFold 3、Chai-1、Boltz-1、Boltz-2 或類似 end-to-end complex prediction
+不得作為 docking 引擎。Rosetta/FlexPepDock 需要額外處理授權與部署前置條件。
 
 ## 工作模式
 - **加新工具/模組**：對 Claude 說「我想做一個 XXX」→ Claude 建 `tools/<名稱>/` 子資料夾並引導
