@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from peptide_docking.adapters.receptor import prepare_receptor
 from peptide_docking.manifest import ManifestRecord, StageStatus
 from peptide_docking.schema import JobRequest
 
@@ -235,6 +236,47 @@ class ReceptorPrepStage(StubStage):
             receptor_path = Path(receptor.path)
             if not receptor_path.exists():
                 raise ValueError(f"Receptor PDB not found: {receptor.path}")
+
+    def run(self, ctx: ExecutionContext) -> None:
+        """Prepare receptor structure."""
+        if ctx.dry_run:
+            return  # Skip actual execution in dry-run
+
+        receptor = ctx.job_spec.receptor
+        if not receptor.path:
+            return  # No PDB to prepare
+
+        receptor_path = Path(receptor.path)
+        output_path = ctx.output_dir / "receptor_prepared.pdb"
+
+        try:
+            prepare_receptor(
+                pdb_path=receptor_path,
+                output_path=output_path,
+                validate_chain=receptor.chain,
+                use_pdbfixer=True,
+            )
+
+            # Record artifact
+            ctx.manifest.add_artifact(
+                file_path=str(output_path),
+                stage=self.name,
+                description=f"Prepared receptor (chain {receptor.chain})",
+                compute_hash=True,
+            )
+        except Exception as e:
+            raise RuntimeError(f"Receptor preparation failed: {e}")
+
+    def verify(self, ctx: ExecutionContext) -> None:
+        """Verify receptor output."""
+        if ctx.dry_run:
+            return
+
+        output_path = ctx.output_dir / "receptor_prepared.pdb"
+        if not output_path.exists():
+            raise ValueError("Prepared receptor PDB not created")
+        if output_path.stat().st_size == 0:
+            raise ValueError("Prepared receptor PDB is empty")
 
 
 class PeptidePrepStage(StubStage):
