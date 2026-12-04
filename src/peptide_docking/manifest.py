@@ -227,6 +227,9 @@ class ManifestRecord:
         if data.get("completed_at"):
             data["completed_at"] = datetime.fromisoformat(data["completed_at"])
 
+        # Remove computed status field (not a constructor parameter)
+        data.pop("status", None)
+
         # Reconstruct nested objects
         artifacts = [
             ArtifactRecord(
