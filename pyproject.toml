@@ -64,7 +64,10 @@ find = {where = ["src"]}
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = "test_*.py"
-addopts = "-v --cov=peptide_docking --cov-report=term-missing"
+addopts = "-v --cov=peptide_docking --cov-report=term-missing --log-cli-level=INFO"
+log_cli = true
+log_cli_format = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+log_level = "INFO"
 
 [tool.ruff]
 line-length = 120

@@ -13,7 +13,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional
 
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class SourceType(str, Enum):
@@ -24,48 +24,40 @@ class SourceType(str, Enum):
 
 class ReceptorSpec(BaseModel):
     """Receptor (protein) input specification."""
+    model_config = ConfigDict(use_enum_values=False)
+    
     chain: str = Field(default="A", description="Chain ID in complex")
     source: SourceType = Field(default=SourceType.PDB, description="Input source type")
     path: Optional[str] = Field(default=None, description="Path to PDB file (if source=pdb)")
     sequence: Optional[str] = Field(default=None, description="FASTA sequence (if source=sequence)")
     
-    class Config:
-        use_enum_values = False
-    
-    @validator("path")
-    def validate_path(cls, v, values):
-        if values.get("source") == SourceType.PDB and not v:
+    @model_validator(mode="after")
+    def validate_source_fields(self):
+        """Cross-field validation: ensure required fields for source type."""
+        if self.source == SourceType.PDB and not self.path:
             raise ValueError("path required when source=pdb")
-        return v
-    
-    @validator("sequence")
-    def validate_sequence(cls, v, values):
-        if values.get("source") == SourceType.SEQUENCE and not v:
+        if self.source == SourceType.SEQUENCE and not self.sequence:
             raise ValueError("sequence required when source=sequence")
-        return v
+        return self
 
 
 class PeptideSpec(BaseModel):
     """Peptide (ligand) input specification."""
+    model_config = ConfigDict(use_enum_values=False)
+    
     chain: str = Field(default="B", description="Chain ID in complex")
     source: SourceType = Field(default=SourceType.SEQUENCE, description="Input source type")
     path: Optional[str] = Field(default=None, description="Path to PDB file (if source=pdb)")
     sequence: Optional[str] = Field(default=None, description="FASTA sequence (if source=sequence)")
     
-    class Config:
-        use_enum_values = False
-    
-    @validator("path")
-    def validate_path(cls, v, values):
-        if values.get("source") == SourceType.PDB and not v:
+    @model_validator(mode="after")
+    def validate_source_fields(self):
+        """Cross-field validation: ensure required fields for source type."""
+        if self.source == SourceType.PDB and not self.path:
             raise ValueError("path required when source=pdb")
-        return v
-    
-    @validator("sequence")
-    def validate_sequence(cls, v, values):
-        if values.get("source") == SourceType.SEQUENCE and not v:
+        if self.source == SourceType.SEQUENCE and not self.sequence:
             raise ValueError("sequence required when source=sequence")
-        return v
+        return self
 
 
 class DockingConfig(BaseModel):
@@ -108,6 +100,23 @@ class JobRequest(BaseModel):
     
     Corresponds to PROJECT_PLAN.md § 5 (Input & Configuration Schema).
     """
+    model_config = ConfigDict(
+        use_enum_values=False,
+        json_schema_extra={
+            "example": {
+                "job_id": "example-001",
+                "receptor": {"chain": "A", "source": "pdb", "path": "protein.pdb"},
+                "peptide": {"chain": "B", "source": "sequence", "sequence": "RRWQWRMKKLG"},
+                "binding_site_residues": ["A:152", "A:156", "A:160", "A:161"],
+                "docking": {"swarms": 100, "glowworms": 200, "steps": 200},
+                "filtering": {"retain_poses": 50},
+                "refinement": {"decoys_per_pose": 1},
+                "clustering": {"peptide_rmsd_cutoff_angstrom": 2.5},
+                "output": {"top_complexes": 9},
+            }
+        },
+    )
+    
     job_id: str = Field(description="Unique job identifier")
     receptor: ReceptorSpec = Field(description="Receptor (protein) specification")
     peptide: PeptideSpec = Field(description="Peptide (ligand) specification")
@@ -122,22 +131,6 @@ class JobRequest(BaseModel):
     refinement: RefinementConfig = Field(default_factory=RefinementConfig, description="FlexPepDock params")
     clustering: ClusteringConfig = Field(default_factory=ClusteringConfig, description="Clustering params")
     output: OutputConfig = Field(default_factory=OutputConfig, description="Output params")
-    
-    class Config:
-        use_enum_values = False
-        json_schema_extra = {
-            "example": {
-                "job_id": "example-001",
-                "receptor": {"chain": "A", "source": "pdb", "path": "protein.pdb"},
-                "peptide": {"chain": "B", "source": "sequence", "sequence": "RRWQWRMKKLG"},
-                "binding_site_residues": ["A:152", "A:156", "A:160", "A:161"],
-                "docking": {"swarms": 100, "glowworms": 200, "steps": 200},
-                "filtering": {"retain_poses": 50},
-                "refinement": {"decoys_per_pose": 1},
-                "clustering": {"peptide_rmsd_cutoff_angstrom": 2.5},
-                "output": {"top_complexes": 9},
-            }
-        }
 
 
 @dataclass
