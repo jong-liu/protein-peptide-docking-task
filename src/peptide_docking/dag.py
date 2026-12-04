@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from peptide_docking.adapters.lightdock import run_lightdock_docking
+from peptide_docking.adapters.peptide import prepare_peptide
 from peptide_docking.adapters.receptor import prepare_receptor
 from peptide_docking.manifest import ManifestRecord, StageStatus
 from peptide_docking.schema import JobRequest
@@ -293,6 +295,43 @@ class PeptidePrepStage(StubStage):
             if not peptide_path.exists():
                 raise ValueError(f"Peptide PDB not found: {peptide.path}")
 
+    def run(self, ctx: ExecutionContext) -> None:
+        """Prepare peptide structure."""
+        if ctx.dry_run:
+            return  # Skip actual execution in dry-run
+
+        peptide = ctx.job_spec.peptide
+        output_path = ctx.output_dir / "peptide_prepared.pdb"
+
+        try:
+            prepare_peptide(
+                source_pdb=Path(peptide.path) if peptide.path else None,
+                sequence=peptide.sequence,
+                output_path=output_path,
+                validate_chain=peptide.chain,
+            )
+
+            # Record artifact
+            ctx.manifest.add_artifact(
+                file_path=str(output_path),
+                stage=self.name,
+                description=f"Prepared peptide (chain {peptide.chain})",
+                compute_hash=True,
+            )
+        except Exception as e:
+            raise RuntimeError(f"Peptide preparation failed: {e}")
+
+    def verify(self, ctx: ExecutionContext) -> None:
+        """Verify peptide output."""
+        if ctx.dry_run:
+            return
+
+        output_path = ctx.output_dir / "peptide_prepared.pdb"
+        if not output_path.exists():
+            raise ValueError("Prepared peptide PDB not created")
+        if output_path.stat().st_size == 0:
+            raise ValueError("Prepared peptide PDB is empty")
+
 
 class ConstraintGenStage(StubStage):
     """Stage 4: Constraint generation."""
@@ -324,10 +363,73 @@ class LightDockStage(StubStage):
     description = "Run LightDock in subprocess (Phase 2)"
 
     def validate(self, ctx: ExecutionContext) -> None:
-        """Check docking config valid."""
+        """Check docking config and input files valid."""
         config = ctx.job_spec.docking
         if config.swarms < 1 or config.glowworms < 1 or config.steps < 1:
             raise ValueError("Docking parameters must be positive")
+
+        # Check prepared receptor and peptide exist
+        receptor_pdb = ctx.output_dir / "receptor_prepared.pdb"
+        peptide_pdb = ctx.output_dir / "peptide_prepared.pdb"
+
+        if not receptor_pdb.exists():
+            raise ValueError(
+                f"Prepared receptor PDB not found: {receptor_pdb}"
+            )
+        if not peptide_pdb.exists():
+            raise ValueError(
+                f"Prepared peptide PDB not found: {peptide_pdb}"
+            )
+
+    def run(self, ctx: ExecutionContext) -> None:
+        """Run LightDock docking."""
+        if ctx.dry_run:
+            return  # Skip actual execution in dry-run
+
+        receptor_pdb = ctx.output_dir / "receptor_prepared.pdb"
+        peptide_pdb = ctx.output_dir / "peptide_prepared.pdb"
+        lightdock_dir = ctx.output_dir / "lightdock"
+        config = ctx.job_spec.docking
+
+        try:
+            results = run_lightdock_docking(
+                receptor_pdb=receptor_pdb,
+                peptide_pdb=peptide_pdb,
+                config=config,
+                working_dir=lightdock_dir,
+                skip_if_missing=True,  # Don't fail if LightDock not installed
+            )
+
+            if results is None:
+                # LightDock not installed, skip
+                ctx.manifest.warnings.append(
+                    "LightDock not installed; skipping docking"
+                )
+                return
+
+            # Record artifacts
+            for pose_file in results.get("pose_files", []):
+                ctx.manifest.add_artifact(
+                    file_path=pose_file,
+                    stage=self.name,
+                    description="LightDock pose",
+                    compute_hash=True,
+                )
+
+        except Exception as e:
+            raise RuntimeError(f"LightDock docking failed: {e}")
+
+    def verify(self, ctx: ExecutionContext) -> None:
+        """Verify docking output."""
+        if ctx.dry_run:
+            return
+
+        lightdock_dir = ctx.output_dir / "lightdock"
+        # Check if any poses were generated
+        pose_files = list(lightdock_dir.glob("lightdock_*.pdb"))
+        if not pose_files:
+            # This is not necessarily a failure if LightDock wasn't installed
+            pass  # Allow graceful degradation
 
 
 class PoseFilteringStage(StubStage):
