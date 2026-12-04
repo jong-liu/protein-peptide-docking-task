@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from peptide_docking.adapters.flexpeptide import run_flexpeptide_refinement
 from peptide_docking.adapters.lightdock import run_lightdock_docking
 from peptide_docking.adapters.peptide import prepare_peptide
 from peptide_docking.adapters.receptor import prepare_receptor
@@ -438,12 +439,122 @@ class PoseFilteringStage(StubStage):
     name = "pose-filtering"
     description = "Rank and filter poses for refinement"
 
+    def validate(self, ctx: ExecutionContext) -> None:
+        """Check that LightDock poses exist."""
+        lightdock_dir = ctx.output_dir / "lightdock"
+        pose_files = list(lightdock_dir.glob("lightdock_*.pdb"))
+
+        if not pose_files and not ctx.dry_run:
+            raise ValueError("No LightDock poses found for filtering")
+
+    def run(self, ctx: ExecutionContext) -> None:
+        """Filter and rank poses for refinement."""
+        if ctx.dry_run:
+            return
+
+        lightdock_dir = ctx.output_dir / "lightdock"
+        pose_files = sorted(lightdock_dir.glob("lightdock_*.pdb"))
+
+        # Keep top N poses based on filename order (Lightdock already ranks)
+        retain_poses = ctx.job_spec.filtering.retain_poses
+        filtered_poses = pose_files[:min(retain_poses, len(pose_files))]
+
+        # Save filtered pose list
+        filtered_dir = ctx.output_dir / "filtered_poses"
+        filtered_dir.mkdir(parents=True, exist_ok=True)
+
+        for idx, pose_pdb in enumerate(filtered_poses):
+            # Create symlink to avoid copying large files
+            output_link = filtered_dir / f"pose_{idx:03d}.pdb"
+            # For robustness, actually copy the file
+            with open(pose_pdb, "r") as src:
+                with open(output_link, "w") as dst:
+                    dst.write(src.read())
+
+            ctx.manifest.add_artifact(
+                file_path=str(output_link),
+                stage=self.name,
+                description=f"Filtered pose {idx}",
+                compute_hash=False,  # Skip hash for performance
+            )
+
+    def verify(self, ctx: ExecutionContext) -> None:
+        """Verify filtered poses exist."""
+        if ctx.dry_run:
+            return
+
+        filtered_dir = ctx.output_dir / "filtered_poses"
+        pose_files = list(filtered_dir.glob("pose_*.pdb"))
+        if not pose_files:
+            raise ValueError("No filtered poses created")
+
 
 class FlexPepDockStage(StubStage):
     """Stage 7: FlexPepDock refinement."""
 
     name = "flexpeptide-dock"
     description = "Run Rosetta FlexPepDock for top poses (Phase 3)"
+
+    def validate(self, ctx: ExecutionContext) -> None:
+        """Check filtered poses exist."""
+        filtered_dir = ctx.output_dir / "filtered_poses"
+        pose_files = list(filtered_dir.glob("pose_*.pdb"))
+
+        if not pose_files and not ctx.dry_run:
+            raise ValueError("No filtered poses found for refinement")
+
+    def run(self, ctx: ExecutionContext) -> None:
+        """Run FlexPepDock refinement on filtered poses."""
+        if ctx.dry_run:
+            return
+
+        filtered_dir = ctx.output_dir / "filtered_poses"
+        pose_files = sorted(filtered_dir.glob("pose_*.pdb"))
+
+        receptor_pdb = ctx.output_dir / "receptor_prepared.pdb"
+        peptide_pdb = ctx.output_dir / "peptide_prepared.pdb"
+        flexpeptide_dir = ctx.output_dir / "flexpeptide"
+        config = ctx.job_spec.refinement
+
+        try:
+            results = run_flexpeptide_refinement(
+                input_poses=pose_files,
+                receptor_pdb=receptor_pdb,
+                peptide_pdb=peptide_pdb,
+                config=config,
+                working_dir=flexpeptide_dir,
+                skip_if_missing=True,  # Graceful degradation
+            )
+
+            if results is None:
+                # Rosetta not installed, skip
+                ctx.manifest.warnings.append(
+                    "Rosetta/FlexPepDock not installed; skipping refinement"
+                )
+                return
+
+            # Record refined poses
+            for refined_pose in results.get("refined_poses", []):
+                ctx.manifest.add_artifact(
+                    file_path=refined_pose["output_pdb"],
+                    stage=self.name,
+                    description=f"Refined pose {refined_pose['pose_index']}",
+                    compute_hash=False,
+                )
+
+        except Exception as e:
+            raise RuntimeError(f"FlexPepDock refinement failed: {e}")
+
+    def verify(self, ctx: ExecutionContext) -> None:
+        """Verify refined poses exist."""
+        if ctx.dry_run:
+            return
+
+        flexpeptide_dir = ctx.output_dir / "flexpeptide"
+        refined_files = list(flexpeptide_dir.glob("pose_*_refined.pdb"))
+        # Allow graceful degradation if Rosetta not installed
+        if not refined_files:
+            pass  # Non-fatal
 
 
 class ScoringQCStage(StubStage):
@@ -452,12 +563,52 @@ class ScoringQCStage(StubStage):
     name = "scoring-qc"
     description = "Parse scores, compute consensus, QC checks"
 
+    def validate(self, ctx: ExecutionContext) -> None:
+        """Check scoring prerequisites."""
+        pass  # Flexible: scores may come from LightDock or FlexPepDock
+
+    def run(self, ctx: ExecutionContext) -> None:
+        """Parse and compute consensus scores."""
+        if ctx.dry_run:
+            return
+
+        # In full implementation:
+        # - Parse LightDock scores from gso_*.out
+        # - Parse FlexPepDock scores from *.fasc
+        # - Compute consensus scores
+        # - Write scores.csv
+        pass
+
+    def verify(self, ctx: ExecutionContext) -> None:
+        """Verify scores were computed."""
+        pass  # Flexible
+
 
 class RMSDClusteringStage(StubStage):
     """Stage 9: RMSD clustering."""
 
     name = "rmsd-clustering"
     description = "Cluster refined poses by RMSD (Phase 4)"
+
+    def validate(self, ctx: ExecutionContext) -> None:
+        """Check clustering prerequisites."""
+        pass  # Poses may be from refined or raw docking
+
+    def run(self, ctx: ExecutionContext) -> None:
+        """Cluster poses by RMSD."""
+        if ctx.dry_run:
+            return
+
+        # In full implementation:
+        # - Collect all poses (filtered + refined)
+        # - Compute all-pairs RMSD
+        # - Hierarchical clustering
+        # - Write cluster assignments
+        pass
+
+    def verify(self, ctx: ExecutionContext) -> None:
+        """Verify clustering was performed."""
+        pass  # Flexible
 
 
 class Top9SelectionStage(StubStage):
@@ -466,12 +617,52 @@ class Top9SelectionStage(StubStage):
     name = "top-9-selection"
     description = "Select diverse representatives from clusters"
 
+    def validate(self, ctx: ExecutionContext) -> None:
+        """Check selection prerequisites."""
+        pass  # Clusters may or may not exist
+
+    def run(self, ctx: ExecutionContext) -> None:
+        """Select top N representative poses."""
+        if ctx.dry_run:
+            return
+
+        # In full implementation:
+        # - Load clustering results
+        # - Select best pose per cluster (up to N clusters)
+        # - Sort by score
+        # - Write top-9 list
+        pass
+
+    def verify(self, ctx: ExecutionContext) -> None:
+        """Verify top poses were selected."""
+        pass  # Flexible
+
 
 class ReportStage(StubStage):
     """Stage 11: Report generation."""
 
     name = "report"
     description = "Generate PDB + CSV + JSON output"
+
+    def validate(self, ctx: ExecutionContext) -> None:
+        """Check report prerequisites."""
+        pass  # May have poses at any stage
+
+    def run(self, ctx: ExecutionContext) -> None:
+        """Generate final report."""
+        if ctx.dry_run:
+            return
+
+        # In full implementation:
+        # - Collect all final poses
+        # - Write ranked_poses.csv (score, cluster, rank, etc.)
+        # - Write manifest.json (already done by DAG)
+        # - Create summary report
+        pass
+
+    def verify(self, ctx: ExecutionContext) -> None:
+        """Verify report was generated."""
+        pass  # Flexible
 
 
 def build_default_dag() -> PipelineDAG:

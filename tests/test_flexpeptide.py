@@ -1,0 +1,168 @@
+"""
+Unit tests for FlexPepDock adapter and refinement stages.
+"""
+
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from peptide_docking.adapters.flexpeptide import (
+    FlexPepDockError,
+    FlexPepDockRunner,
+    ScoreParser,
+    run_flexpeptide_refinement,
+)
+from peptide_docking.dag import (
+    ExecutionContext,
+    FlexPepDockStage,
+    PoseFilteringStage,
+)
+from peptide_docking.manifest import ManifestRecord
+from peptide_docking.schema import JobRequest
+
+
+class TestFlexPepDockRunner:
+    """Tests for FlexPepDockRunner class."""
+
+    def test_init_missing_receptor(self, tmp_path):
+        """Fail if receptor PDB doesn't exist."""
+        from peptide_docking.schema import RefinementConfig
+
+        receptor_path = Path("/nonexistent/receptor.pdb")
+        peptide_path = Path(__file__).parent / "fixtures" / "test_peptide.pdb"
+        config = RefinementConfig(decoys_per_pose=1, max_workers=4)
+
+        with pytest.raises(FlexPepDockError, match="not found"):
+            FlexPepDockRunner(receptor_path, peptide_path, config, tmp_path)
+
+    def test_init_success(self, tmp_path):
+        """Successfully initialize FlexPepDockRunner."""
+        from peptide_docking.schema import RefinementConfig
+
+        receptor_path = Path(__file__).parent / "fixtures" / "test_receptor.pdb"
+        peptide_path = Path(__file__).parent / "fixtures" / "test_peptide.pdb"
+        config = RefinementConfig(decoys_per_pose=1, max_workers=4)
+
+        runner = FlexPepDockRunner(receptor_path, peptide_path, config, tmp_path)
+        assert runner.working_dir.exists()
+
+    def test_refine_pose_success(self, tmp_path):
+        """Successfully refine a single pose."""
+        from peptide_docking.schema import RefinementConfig
+
+        receptor_path = Path(__file__).parent / "fixtures" / "test_receptor.pdb"
+        peptide_path = Path(__file__).parent / "fixtures" / "test_peptide.pdb"
+        config = RefinementConfig(decoys_per_pose=1, max_workers=4)
+
+        runner = FlexPepDockRunner(receptor_path, peptide_path, config, tmp_path)
+
+        # Test pose (can be any valid PDB)
+        result = runner.refine_pose(receptor_path, 0)
+        assert result is not None
+        assert result["pose_index"] == 0
+        assert Path(result["output_pdb"]).exists()
+
+
+class TestScoreParser:
+    """Tests for ScoreParser class."""
+
+    def test_consensus_score_mean(self):
+        """Compute mean consensus score."""
+        scores = [-50.0, -48.0, -52.0]
+        result = ScoreParser.consensus_score(scores, method="mean")
+        assert abs(result - (-50.0)) < 0.01
+
+    def test_consensus_score_median(self):
+        """Compute median consensus score."""
+        scores = [-50.0, -48.0, -52.0]
+        result = ScoreParser.consensus_score(scores, method="median")
+        assert result == -50.0
+
+    def test_consensus_score_min(self):
+        """Compute minimum consensus score."""
+        scores = [-50.0, -48.0, -52.0]
+        result = ScoreParser.consensus_score(scores, method="min")
+        assert result == -52.0
+
+    def test_consensus_score_empty(self):
+        """Handle empty score list."""
+        result = ScoreParser.consensus_score([], method="mean")
+        assert result == 0.0
+
+
+class TestPoseFilteringStage:
+    """Tests for PoseFilteringStage in DAG."""
+
+    def test_stage_dry_run_skip(self, sample_job_spec, tmp_path):
+        """Dry-run mode skips filtering."""
+        job_spec_dict = sample_job_spec.copy()
+
+        job = JobRequest(**job_spec_dict)
+        manifest = ManifestRecord(
+            job_id=job.job_id,
+            created_at=__import__("datetime").datetime.utcnow(),
+            input_hash="test",
+            git_commit="test",
+        )
+
+        ctx = ExecutionContext(
+            job_spec=job,
+            working_dir=tmp_path / "work",
+            output_dir=tmp_path / "output",
+            manifest=manifest,
+            dry_run=True,
+        )
+
+        stage = PoseFilteringStage()
+        stage.validate(ctx)
+        stage.run(ctx)
+        stage.verify(ctx)
+
+
+class TestFlexPepDockStage:
+    """Tests for FlexPepDockStage in DAG."""
+
+    def test_stage_dry_run_skip(self, sample_job_spec, tmp_path):
+        """Dry-run mode skips refinement."""
+        import shutil
+
+        receptor_pdb = Path(__file__).parent / "fixtures" / "test_receptor.pdb"
+        peptide_pdb = Path(__file__).parent / "fixtures" / "test_peptide.pdb"
+
+        # Setup output directory with necessary files
+        output_dir = tmp_path / "output"
+        output_dir.mkdir(parents=True)
+        filtered_dir = output_dir / "filtered_poses"
+        filtered_dir.mkdir(parents=True)
+
+        # Create dummy filtered poses
+        for i in range(3):
+            pose_file = filtered_dir / f"pose_{i:03d}.pdb"
+            shutil.copy(receptor_pdb, pose_file)
+
+        # Create prepared PDBs
+        shutil.copy(receptor_pdb, output_dir / "receptor_prepared.pdb")
+        shutil.copy(peptide_pdb, output_dir / "peptide_prepared.pdb")
+
+        job_spec_dict = sample_job_spec.copy()
+        job = JobRequest(**job_spec_dict)
+        manifest = ManifestRecord(
+            job_id=job.job_id,
+            created_at=__import__("datetime").datetime.utcnow(),
+            input_hash="test",
+            git_commit="test",
+        )
+
+        ctx = ExecutionContext(
+            job_spec=job,
+            working_dir=tmp_path / "work",
+            output_dir=output_dir,
+            manifest=manifest,
+            dry_run=True,
+        )
+
+        stage = FlexPepDockStage()
+        stage.validate(ctx)
+        stage.run(ctx)
+        stage.verify(ctx)
