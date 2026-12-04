@@ -8,13 +8,18 @@ Design: Single entry point with subcommands:
 """
 
 import argparse
+import hashlib
 import json
 import logging
+import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
 from peptide_docking import __version__
+from peptide_docking.dag import ExecutionContext, build_default_dag
+from peptide_docking.manifest import ManifestRecord
 from peptide_docking.schema import JobRequest
 
 logger = logging.getLogger(__name__)
@@ -32,18 +37,18 @@ def setup_logging(level: str = "INFO") -> None:
 def cmd_validate(args: argparse.Namespace) -> int:
     """Validate job specification without running docking."""
     spec_path = Path(args.spec)
-    
+
     if not spec_path.exists():
         logger.error(f"Spec file not found: {spec_path}")
         return 1
-    
+
     try:
         with open(spec_path, "r") as f:
             spec_dict = json.load(f)
     except json.JSONDecodeError as e:
         logger.error(f"Invalid JSON: {e}")
         return 1
-    
+
     try:
         job = JobRequest(**spec_dict)
         logger.info(f"✓ Job spec valid: {job.job_id}")
@@ -65,11 +70,11 @@ def cmd_validate(args: argparse.Namespace) -> int:
 def cmd_dryrun(args: argparse.Namespace) -> int:
     """Preview execution DAG without calling external tools."""
     spec_path = Path(args.spec)
-    
+
     if not spec_path.exists():
         logger.error(f"Spec file not found: {spec_path}")
         return 1
-    
+
     try:
         with open(spec_path, "r") as f:
             spec_dict = json.load(f)
@@ -77,29 +82,134 @@ def cmd_dryrun(args: argparse.Namespace) -> int:
     except Exception as e:
         logger.error(f"Failed to load job: {e}")
         return 1
-    
+
+    # Create manifest
+    input_hash = hashlib.sha256(
+        json.dumps(spec_dict, sort_keys=True).encode()
+    ).hexdigest()
+    try:
+        git_commit = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"],
+            cwd=Path(__file__).parent.parent.parent,
+            text=True,
+        ).strip()
+    except Exception:
+        git_commit = "unknown"
+
+    manifest = ManifestRecord(
+        job_id=job.job_id,
+        created_at=datetime.utcnow(),
+        input_hash=input_hash,
+        git_commit=git_commit,
+    )
+
+    # Create execution context
+    working_dir = Path.cwd() / ".peptide_docking" / job.job_id
+    output_dir = Path.cwd() / "results" / job.job_id
+    ctx = ExecutionContext(
+        job_spec=job,
+        working_dir=working_dir,
+        output_dir=output_dir,
+        manifest=manifest,
+        dry_run=True,
+    )
+
+    # Build and execute DAG in dry-run mode
+    dag = build_default_dag()
     logger.info("DAG Preview (dry-run mode):")
     logger.info(f"Job: {job.job_id}")
-    logger.info("Stages:")
-    logger.info("  1. Input validation   [OK in this preview]")
-    logger.info("  2. Receptor prep      [Would run PDBFixer/Biopython]")
-    logger.info("  3. Peptide prep       [Would generate conformers or validate PDB]")
-    logger.info("  4. Constraint gen     [Would parse binding-site residues]")
-    logger.info("  5. LightDock          [Would run docking in subprocess]")
-    logger.info("  6. Pose filtering     [Would rank and filter poses]")
-    logger.info("  7. FlexPepDock        [Would run refinement for top poses]")
-    logger.info("  8. Scoring & QC       [Would parse scores and compute consensus]")
-    logger.info("  9. RMSD clustering    [Would cluster refined poses]")
-    logger.info("  10. Top 9 selection   [Would select diverse representatives]")
-    logger.info("  11. Report            [Would generate PDB + CSV + JSON output]")
-    logger.info("\nTo actually run: peptide-dock run --spec <spec.json> --out <output_dir>")
-    return 0
+    logger.info(f"Stages ({len(dag.stages)}):")
+
+    for i, stage in enumerate(dag.stages, 1):
+        logger.info(f"  {i:2d}. {stage.name:20s} [{stage.description}]")
+
+    logger.info("\nRunning dry-run validation...")
+    try:
+        dag.dry_run(ctx)
+        logger.info("\n✓ Dry-run validation complete")
+        logger.info(f"All {len(dag.stages)} stages validated")
+
+        # Save manifest
+        manifest_path = output_dir / "manifest-dryrun.json"
+        manifest.output_directory = str(output_dir)
+        manifest.save(manifest_path)
+        logger.info(f"Manifest saved: {manifest_path}")
+        return 0
+
+    except Exception as e:
+        logger.error(f"Dry-run failed: {e}")
+        return 1
 
 
 def cmd_run(args: argparse.Namespace) -> int:
     """Execute the full docking pipeline (Phase 1+ not yet implemented)."""
-    logger.error("Run command not yet implemented; use --dry-run to preview.")
-    return 1
+    spec_path = Path(args.spec)
+    output_dir = Path(args.out)
+
+    if not spec_path.exists():
+        logger.error(f"Spec file not found: {spec_path}")
+        return 1
+
+    try:
+        with open(spec_path, "r") as f:
+            spec_dict = json.load(f)
+        job = JobRequest(**spec_dict)
+    except Exception as e:
+        logger.error(f"Failed to load job: {e}")
+        return 1
+
+    # Create manifest
+    input_hash = hashlib.sha256(json.dumps(spec_dict, sort_keys=True).encode()).hexdigest()
+    try:
+        git_commit = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent.parent.parent, text=True
+        ).strip()
+    except Exception:
+        git_commit = "unknown"
+
+    manifest = ManifestRecord(
+        job_id=job.job_id,
+        created_at=datetime.utcnow(),
+        input_hash=input_hash,
+        git_commit=git_commit,
+    )
+
+    # Create execution context
+    working_dir = output_dir / ".working"
+    ctx = ExecutionContext(
+        job_spec=job,
+        working_dir=working_dir,
+        output_dir=output_dir,
+        manifest=manifest,
+        dry_run=False,
+    )
+
+    logger.info(f"Starting docking pipeline for {job.job_id}")
+    logger.info(f"Output directory: {output_dir}")
+
+    # Build and execute DAG
+    dag = build_default_dag()
+    try:
+        dag.run(ctx, continue_on_error=False)
+        manifest.completed_at = datetime.utcnow()
+
+        # Save manifest
+        manifest_path = output_dir / "manifest.json"
+        manifest.output_directory = str(output_dir)
+        manifest.save(manifest_path)
+        logger.info(f"\n✓ Pipeline completed successfully")
+        logger.info(f"Manifest saved: {manifest_path}")
+        return 0
+
+    except Exception as e:
+        logger.error(f"Pipeline failed: {e}")
+        manifest.errors.append(str(e))
+
+        # Save failure manifest
+        manifest_path = output_dir / "manifest.json"
+        manifest.output_directory = str(output_dir)
+        manifest.save(manifest_path)
+        return 1
 
 
 def main() -> int:
