@@ -25,9 +25,7 @@ class TestReceptorSpec:
 
     def test_valid_sequence_source(self):
         """Receptor from sequence."""
-        spec = ReceptorSpec(
-            chain="A", source=SourceType.SEQUENCE, sequence="MKVLLLSLLVT"
-        )
+        spec = ReceptorSpec(chain="A", source=SourceType.SEQUENCE, sequence="MKVLLLSLLVT")
         assert spec.sequence == "MKVLLLSLLVT"
 
     def test_pdb_missing_path(self):

@@ -13,24 +13,26 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class SourceType(str, Enum):
     """Input source for molecular structure."""
+
     SEQUENCE = "sequence"
     PDB = "pdb"
 
 
 class ReceptorSpec(BaseModel):
     """Receptor (protein) input specification."""
+
     model_config = ConfigDict(use_enum_values=False)
-    
+
     chain: str = Field(default="A", description="Chain ID in complex")
     source: SourceType = Field(default=SourceType.PDB, description="Input source type")
     path: Optional[str] = Field(default=None, description="Path to PDB file (if source=pdb)")
     sequence: Optional[str] = Field(default=None, description="FASTA sequence (if source=sequence)")
-    
+
     @model_validator(mode="after")
     def validate_source_fields(self):
         """Cross-field validation: ensure required fields for source type."""
@@ -43,13 +45,14 @@ class ReceptorSpec(BaseModel):
 
 class PeptideSpec(BaseModel):
     """Peptide (ligand) input specification."""
+
     model_config = ConfigDict(use_enum_values=False)
-    
+
     chain: str = Field(default="B", description="Chain ID in complex")
     source: SourceType = Field(default=SourceType.SEQUENCE, description="Input source type")
     path: Optional[str] = Field(default=None, description="Path to PDB file (if source=pdb)")
     sequence: Optional[str] = Field(default=None, description="FASTA sequence (if source=sequence)")
-    
+
     @model_validator(mode="after")
     def validate_source_fields(self):
         """Cross-field validation: ensure required fields for source type."""
@@ -62,6 +65,7 @@ class PeptideSpec(BaseModel):
 
 class DockingConfig(BaseModel):
     """LightDock configuration parameters."""
+
     swarms: int = Field(default=100, ge=1, description="Number of swarms")
     glowworms: int = Field(default=200, ge=1, description="Glowworms per swarm")
     steps: int = Field(default=200, ge=1, description="Simulation steps")
@@ -70,17 +74,20 @@ class DockingConfig(BaseModel):
 
 class FilteringConfig(BaseModel):
     """Pose filtering after LightDock."""
+
     retain_poses: int = Field(default=50, ge=1, le=500, description="Top poses to retain for refinement")
 
 
 class RefinementConfig(BaseModel):
     """FlexPepDock refinement configuration."""
+
     decoys_per_pose: int = Field(default=1, ge=1, description="Refinement decoys per input pose")
     max_workers: int = Field(default=4, ge=1, description="Max parallel Rosetta jobs")
 
 
 class ClusteringConfig(BaseModel):
     """RMSD clustering configuration."""
+
     peptide_rmsd_cutoff_angstrom: float = Field(
         default=2.5, gt=0, description="Peptide RMSD threshold for clustering (Å)"
     )
@@ -91,15 +98,17 @@ class ClusteringConfig(BaseModel):
 
 class OutputConfig(BaseModel):
     """Output specification."""
+
     top_complexes: int = Field(default=9, ge=1, le=99, description="Number of output complexes")
 
 
 class JobRequest(BaseModel):
     """
     Complete job specification for protein-peptide docking.
-    
+
     Corresponds to PROJECT_PLAN.md § 5 (Input & Configuration Schema).
     """
+
     model_config = ConfigDict(
         use_enum_values=False,
         json_schema_extra={
@@ -116,16 +125,16 @@ class JobRequest(BaseModel):
             }
         },
     )
-    
+
     job_id: str = Field(description="Unique job identifier")
     receptor: ReceptorSpec = Field(description="Receptor (protein) specification")
     peptide: PeptideSpec = Field(description="Peptide (ligand) specification")
-    
+
     binding_site_residues: Optional[list[str]] = Field(
         default=None,
         description='Receptor binding-site residues as ["A:152", "A:156", ...] or None for unrestricted',
     )
-    
+
     docking: DockingConfig = Field(default_factory=DockingConfig, description="LightDock parameters")
     filtering: FilteringConfig = Field(default_factory=FilteringConfig, description="Pose filtering params")
     refinement: RefinementConfig = Field(default_factory=RefinementConfig, description="FlexPepDock params")
@@ -136,6 +145,7 @@ class JobRequest(BaseModel):
 @dataclass
 class ArtifactRecord:
     """Record of a generated artifact (file + metadata)."""
+
     path: str
     stage: str
     sha256: Optional[str] = None
@@ -146,6 +156,7 @@ class ArtifactRecord:
 @dataclass
 class ManifestRecord:
     """Execution manifest for a docking run."""
+
     job_id: str
     created_at: datetime
     input_hash: str

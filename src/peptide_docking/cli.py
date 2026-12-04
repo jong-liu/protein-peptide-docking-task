@@ -12,6 +12,7 @@ import json
 import logging
 import sys
 from pathlib import Path
+from typing import Callable
 
 from peptide_docking import __version__
 from peptide_docking.schema import JobRequest
@@ -46,10 +47,15 @@ def cmd_validate(args: argparse.Namespace) -> int:
     try:
         job = JobRequest(**spec_dict)
         logger.info(f"✓ Job spec valid: {job.job_id}")
-        logger.info(f"  Receptor: chain={job.receptor.chain}, source={job.receptor.source}")
-        logger.info(f"  Peptide: chain={job.peptide.chain}, length={len(job.peptide.sequence)}")
+        logger.info(
+            f"  Receptor: chain={job.receptor.chain}, source={job.receptor.source}"
+        )
+        peptide_len = len(job.peptide.sequence) if job.peptide.sequence else 0
+        logger.info(f"  Peptide: chain={job.peptide.chain}, length={peptide_len}")
         if job.binding_site_residues:
-            logger.info(f"  Binding site: {len(job.binding_site_residues)} residues")
+            logger.info(
+                f"  Binding site: {len(job.binding_site_residues)} residues"
+            )
         return 0
     except Exception as e:
         logger.error(f"Invalid job spec: {e}")
@@ -133,7 +139,8 @@ def main() -> int:
     args = parser.parse_args()
     setup_logging(args.log_level)
     
-    return args.func(args)
+    func: Callable[[argparse.Namespace], int] = args.func
+    return func(args)
 
 
 if __name__ == "__main__":
