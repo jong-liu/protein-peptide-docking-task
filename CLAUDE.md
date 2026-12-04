@@ -31,7 +31,7 @@ docking（LightDock）、refinement（FlexPepDock）、評分、分群到輸出�
 
 ## 一桌三櫃
 - 🪑 GDrive 工作桌：`G:\我的雲端硬碟\claude\projects\protein–peptide-docking-task\`（自動跨電腦同步）
-- 🐙 GitHub repo：`jong-liu/protein-peptide-docking-task`（**私有**，Pages 已開）
+- 🐙 GitHub repo：`jong-liu/protein-peptide-docking-task`（公開，Pages：https://jong-liu.github.io/protein-peptide-docking-task/）
 - 📘 Obsidian 駕駛艙：`2ndbrain/protein–peptide-docking-task/工作筆記.md`（進度與想法的家）
 - 🔥 Firebase（選配）：要存資料時才接
 
