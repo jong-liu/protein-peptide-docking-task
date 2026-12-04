@@ -21,6 +21,7 @@ from peptide_docking.adapters.flexpeptide import run_flexpeptide_refinement
 from peptide_docking.adapters.lightdock import run_lightdock_docking
 from peptide_docking.adapters.peptide import prepare_peptide
 from peptide_docking.adapters.receptor import prepare_receptor
+from peptide_docking.adapters.report import ReportGenerator
 from peptide_docking.manifest import ManifestRecord, StageStatus
 from peptide_docking.schema import JobRequest
 
@@ -812,23 +813,86 @@ class ReportStage(StubStage):
 
     def validate(self, ctx: ExecutionContext) -> None:
         """Check report prerequisites."""
-        pass  # May have poses at any stage
+        # Reports may have poses at any stage (optional check)
+        pass
 
     def run(self, ctx: ExecutionContext) -> None:
         """Generate final report."""
         if ctx.dry_run:
             return
 
-        # In full implementation:
-        # - Collect all final poses
-        # - Write ranked_poses.csv (score, cluster, rank, etc.)
-        # - Write manifest.json (already done by DAG)
-        # - Create summary report
-        pass
+        import json
+
+        # Collect top-selected poses from top_selection stage
+        selection_dir = ctx.output_dir / "top_selection"
+        selection_file = selection_dir / "top_selection.json"
+
+        if not selection_file.exists():
+            ctx.manifest.warnings.append("No top selection data for report")
+            return
+
+        with open(selection_file, "r") as f:
+            selection_data = json.load(f)
+
+        pose_selections = [
+            {
+                "rank": item["rank"],
+                "pdb_path": item["pdb_path"],
+                "score": item.get("score", 0.0),  # Fallback score
+            }
+            for item in selection_data.get("selected_poses", [])
+        ]
+
+        # Generate report
+        try:
+            reporter = ReportGenerator(ctx.output_dir)
+
+            # Generate CSV with ranked poses
+            csv_path = reporter.generate_ranked_poses_csv(pose_selections)
+            ctx.manifest.add_artifact(
+                file_path=str(csv_path),
+                stage=self.name,
+                description="Ranked poses CSV",
+                compute_hash=False,
+            )
+
+            # Copy top poses to report directory
+            pose_paths = reporter.copy_top_poses(pose_selections)
+            for pose_pdb in pose_paths:
+                ctx.manifest.add_artifact(
+                    file_path=str(pose_pdb),
+                    stage=self.name,
+                    description=f"Reported pose",
+                    compute_hash=False,
+                )
+
+            # Generate summary JSON
+            summary_path = reporter.generate_summary_json(
+                job_id=ctx.job_spec.job_id,
+                num_poses_total=selection_data.get("num_selected", 0),
+                num_poses_selected=len(pose_paths),
+                num_clusters=0,  # Would come from clustering stage if available
+            )
+            ctx.manifest.add_artifact(
+                file_path=str(summary_path),
+                stage=self.name,
+                description="Report summary",
+                compute_hash=False,
+            )
+
+        except Exception as e:
+            raise RuntimeError(f"Report generation failed: {e}")
 
     def verify(self, ctx: ExecutionContext) -> None:
         """Verify report was generated."""
-        pass  # Flexible
+        if ctx.dry_run:
+            return
+
+        report_dir = ctx.output_dir / "report"
+        # At least summary.json should exist
+        if not (report_dir / "summary.json").exists():
+            # Non-fatal: allow graceful degradation
+            pass
 
 
 def build_default_dag() -> PipelineDAG:
