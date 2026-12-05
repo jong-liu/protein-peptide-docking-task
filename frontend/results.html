@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🧬 Docking Results</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script src="https://3Dmol.org/build/3Dmol-min.js"></script>
+</head>
+<body>
+  <div id="resultsApp">
+    <header>
+      <div class="container">
+        <div class="row" style="justify-content: space-between; align-items: center">
+          <div>
+            <h1>🧬 Docking Results</h1>
+            <p class="subtitle">Protein-Peptide Complex Visualization</p>
+          </div>
+          <div>
+            <button class="secondary" onclick="goBack()">← 返回</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Loading state -->
+      <div id="loadingState" class="card">
+        <p class="muted">⏳ 載入中...</p>
+      </div>
+
+      <!-- Error state -->
+      <div id="errorState" class="card" hidden>
+        <p class="error" id="errorMsg"></p>
+      </div>
+
+      <!-- Results content -->
+      <div id="resultsContent" hidden>
+        <!-- Job Info Card -->
+        <div class="card">
+          <h2>📋 任務資訊</h2>
+          <div class="info-grid">
+            <div>
+              <strong>Job ID</strong>
+              <code id="jobId"></code>
+            </div>
+            <div>
+              <strong>狀態</strong>
+              <span id="jobStatus" class="badge"></span>
+            </div>
+            <div>
+              <strong>完成時間</strong>
+              <span id="jobTime"></span>
+            </div>
+            <div>
+              <strong>結果來源</strong>
+              <span id="resultSource" class="muted"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3D Visualization -->
+        <div class="card">
+          <h2>🔬 3D 結構可視化</h2>
+          <div class="controls" style="margin-bottom: 16px">
+            <label>複合物：
+              <select id="complexSelect" onchange="loadComplex()">
+                <option value="">載入中...</option>
+              </select>
+            </label>
+            <label>
+              <input type="checkbox" id="showCartoon" onchange="updateVisualization()" />
+              Cartoon 表示
+            </label>
+            <label>
+              <input type="checkbox" id="showSticks" onchange="updateVisualization()" checked />
+              Sticks 表示
+            </label>
+            <label>
+              <input type="checkbox" id="showBallStick" onchange="updateVisualization()" />
+              Ball & Stick
+            </label>
+            <button class="secondary" onclick="resetView()">重設視圖</button>
+            <button class="secondary" onclick="downloadPDB()">📥 下載 PDB</button>
+          </div>
+          <div id="viewer" style="width: 100%; height: 500px; border: 1px solid var(--border); border-radius: 6px; background: #000"></div>
+        </div>
+
+        <!-- Ranking Table -->
+        <div class="card">
+          <h2>🏆 前 9 複合物排名</h2>
+          <div style="overflow-x: auto">
+            <table id="rankingTable" class="ranking-table">
+              <thead>
+                <tr>
+                  <th>排名</th>
+                  <th>複合物</th>
+                  <th>Scoring（待定義）</th>
+                  <th>RMSD</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="rankingBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Manifest Details -->
+        <div class="card">
+          <h2>📊 完整結果清單</h2>
+          <details>
+            <summary class="muted">展開 Manifest 資訊</summary>
+            <pre id="manifestJson" style="background: var(--bg-alt); padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 11px"></pre>
+          </details>
+        </div>
+
+        <!-- Download Section -->
+        <div class="card">
+          <h2>📥 下載結果</h2>
+          <div class="download-grid">
+            <div>
+              <h3>PDB 檔案</h3>
+              <div id="pdbDownloads"></div>
+            </div>
+            <div>
+              <h3>資料檔案</h3>
+              <div id="dataDownloads"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <p class="muted">🧬 Protein-Peptide Docking Platform · <a href="https://github.com/jong-liu/protein-peptide-docking-task" target="_blank">GitHub</a></p>
+    </footer>
+  </div>
+
+  <script>
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // State Management
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    let currentJobId = null;
+    let currentResults = null;
+    let viewer = null;
+    const LS = {
+      get: (k, def = "") => localStorage.getItem(k) || def,
+      set: (k, v) => localStorage.setItem(k, v),
+      del: (k) => localStorage.removeItem(k),
+    };
+
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // 3Dmol Viewer
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    function initViewer() {
+      let element = document.getElementById("viewer");
+      let config = { backgroundColor: "black" };
+      viewer = $3Dmol.createViewer(element, config);
+    }
+
+    async function loadComplex() {
+      const complexFile = document.getElementById("complexSelect").value;
+      if (!complexFile) return;
+
+      try {
+        const url = `${apiBase()}/api/download/${currentJobId}/${complexFile}`;
+        const response = await fetch(url, {
+          headers: { Authorization: `Bearer ${token()}` },
+        });
+
+        if (!response.ok) throw new Error(`Failed to load ${complexFile}`);
+
+        const pdbData = await response.text();
+        
+        viewer.clear();
+        viewer.addModel(pdbData, "pdb");
+        updateVisualization();
+        viewer.zoomTo();
+        
+      } catch (e) {
+        alert(`Failed to load complex: ${e.message}`);
+      }
+    }
+
+    function updateVisualization() {
+      if (!viewer) return;
+
+      const cartoon = document.getElementById("showCartoon").checked;
+      const sticks = document.getElementById("showSticks").checked;
+      const ballstick = document.getElementById("showBallStick").checked;
+
+      // Clear styles
+      viewer.setStyle({}, { cartoon: false, stick: false, sphere: false });
+
+      if (cartoon) {
+        viewer.setStyle({}, { cartoon: { style: "cartoon", color: "spectrum" } });
+      }
+
+      if (sticks) {
+        viewer.setStyle({}, { stick: { style: "stick", colorscheme: "Jmol" } });
+      }
+
+      if (ballstick) {
+        viewer.setStyle({}, { sphere: { scale: 0.3 }, stick: {} });
+      }
+
+      // Color chains differently
+      viewer.setStyle({ chain: "A" }, { cartoon: { color: "blue" } });
+      viewer.setStyle({ chain: "B" }, { cartoon: { color: "red" } });
+
+      viewer.render();
+    }
+
+    function resetView() {
+      if (viewer) {
+        viewer.zoomTo();
+        viewer.render();
+      }
+    }
+
+    function downloadPDB() {
+      const complexFile = document.getElementById("complexSelect").value;
+      if (!complexFile) {
+        alert("請先選擇複合物");
+        return;
+      }
+      const url = `${apiBase()}/api/download/${currentJobId}/${complexFile}`;
+      window.open(url);
+    }
+
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // API Helper
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    function apiBase() {
+      return LS.get("kif2c_api_base", "http://localhost:5000");
+    }
+
+    function token() {
+      return LS.get("kif2c_token");
+    }
+
+    async function api(path) {
+      const response = await fetch(apiBase() + path, {
+        headers: { Authorization: `Bearer ${token()}` },
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+
+      return response.json();
+    }
+
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // Load Results
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    async function loadResults() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        currentJobId = params.get("job_id");
+
+        if (!currentJobId) {
+          throw new Error("Job ID not found in URL");
+        }
+
+        // Fetch results
+        const data = await api(`/api/results/${currentJobId}`);
+        currentResults = data;
+
+        // Display job info
+        document.getElementById("jobId").textContent = currentJobId;
+        document.getElementById("jobStatus").textContent = data.status;
+        document.getElementById("jobStatus").className = "badge " + data.status;
+        document.getElementById("jobTime").textContent = new Date().toLocaleString("zh-TW");
+        document.getElementById("manifestJson").textContent = JSON.stringify(
+          data.manifest,
+          null,
+          2
+        );
+
+        // Populate ranking table
+        const manifest = data.manifest || {};
+        const ranking = manifest.ranked_poses || [];
+
+        if (ranking.length > 0) {
+          const tbody = document.getElementById("rankingBody");
+          tbody.innerHTML = ranking
+            .slice(0, 9)
+            .map((pose, i) => {
+              return `
+                <tr onclick="selectComplex(${i})">
+                  <td><strong>#${i + 1}</strong></td>
+                  <td><code>${pose.pdb_file || `pose_${i + 1}.pdb`}</code></td>
+                  <td>${(pose.score || 0).toFixed(2)}</td>
+                  <td>${(pose.rmsd || 0).toFixed(2)}</td>
+                  <td><button class="secondary" onclick="event.stopPropagation(); downloadFile('${pose.pdb_file}')">下載</button></td>
+                </tr>
+              `;
+            })
+            .join("");
+        }
+
+        // Populate complex selector
+        const files = data.files || {};
+        const pdbFiles = files.pdb || [];
+        
+        if (pdbFiles.length > 0) {
+          const select = document.getElementById("complexSelect");
+          select.innerHTML = pdbFiles
+            .map((f, i) => `<option value="${f}">${f}</option>`)
+            .join("");
+          loadComplex();
+        }
+
+        // Populate download sections
+        populateDownloads(files);
+
+        // Show results, hide loading
+        document.getElementById("loadingState").hidden = true;
+        document.getElementById("resultsContent").hidden = false;
+
+      } catch (e) {
+        document.getElementById("loadingState").hidden = true;
+        document.getElementById("errorState").hidden = false;
+        document.getElementById("errorMsg").textContent = `❌ ${e.message}`;
+      }
+    }
+
+    function selectComplex(index) {
+      const select = document.getElementById("complexSelect");
+      select.selectedIndex = index;
+      loadComplex();
+    }
+
+    function populateDownloads(files) {
+      // PDB files
+      const pdbDiv = document.getElementById("pdbDownloads");
+      if (files.pdb && files.pdb.length > 0) {
+        pdbDiv.innerHTML = files.pdb
+          .map(
+            (f) =>
+              `<button class="secondary" onclick="downloadFile('${f}')">📥 ${f}</button>`
+          )
+          .join("");
+      } else {
+        pdbDiv.innerHTML = "<p class='muted'>無 PDB 檔案</p>";
+      }
+
+      // Data files (CSV, JSON)
+      const dataDiv = document.getElementById("dataDownloads");
+      const dataFiles = [...(files.csv || []), ...(files.json || [])];
+      if (dataFiles.length > 0) {
+        dataDiv.innerHTML = dataFiles
+          .map(
+            (f) =>
+              `<button class="secondary" onclick="downloadFile('${f}')">📥 ${f}</button>`
+          )
+          .join("");
+      } else {
+        dataDiv.innerHTML = "<p class='muted'>無資料檔案</p>";
+      }
+    }
+
+    function downloadFile(filename) {
+      const url = `${apiBase()}/api/download/${currentJobId}/${filename}`;
+      window.open(url);
+    }
+
+    function goBack() {
+      window.location.href = "./index.html";
+    }
+
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // Initialization
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    document.addEventListener("DOMContentLoaded", () => {
+      initViewer();
+      loadResults();
+    });
+  </script>
+
+  <style>
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 20px;
+      margin-top: 12px;
+    }
+
+    .info-grid > div {
+      padding: 12px;
+      background: var(--bg-alt);
+      border-radius: 6px;
+    }
+
+    .info-grid strong {
+      display: block;
+      margin-bottom: 4px;
+      color: var(--primary);
+    }
+
+    .info-grid code {
+      font-size: 11px;
+      word-break: break-all;
+    }
+
+    .controls {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .controls label {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin: 0;
+    }
+
+    .controls input[type="checkbox"] {
+      width: auto;
+      margin: 0;
+    }
+
+    .ranking-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      margin-top: 12px;
+    }
+
+    .ranking-table th,
+    .ranking-table td {
+      padding: 8px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .ranking-table th {
+      background: var(--bg-alt);
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .ranking-table tbody tr {
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .ranking-table tbody tr:hover {
+      background: var(--bg-alt);
+    }
+
+    .download-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 20px;
+      margin-top: 12px;
+    }
+
+    .download-grid h3 {
+      margin: 0 0 12px 0;
+      font-size: 14px;
+    }
+
+    .download-grid button {
+      display: block;
+      width: 100%;
+      margin-bottom: 8px;
+      text-align: left;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 4px 8px;
+      border-radius: 12px;
+      font-size: 10px;
+      font-weight: 500;
+    }
+
+    .badge.completed {
+      background: rgba(16, 185, 129, 0.1);
+      color: var(--success);
+    }
+
+    .badge.failed {
+      background: rgba(239, 68, 68, 0.1);
+      color: var(--error);
+    }
+  </style>
+</body>
+</html>

@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🧬 Protein-Peptide Docking Platform</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <!-- 登入遮罩 -->
+  <div id="loginOverlay" class="overlay">
+    <div class="login-box">
+      <h2>🧬 Protein-Peptide Docking</h2>
+      <p class="subtitle">蛋白質-肽段對接預測平臺</p>
+
+      <!-- 登入視圖 -->
+      <div id="loginView">
+        <label>帳號
+          <input id="loginUser" type="text" placeholder="username" autocomplete="username" />
+        </label>
+        <label>密碼
+          <input id="loginPass" type="password" placeholder="password" autocomplete="current-password" />
+        </label>
+        <button class="primary" id="loginBtn">登入</button>
+        <div class="error" id="loginError"></div>
+        <div class="footer">沒有帳號？ <a href="#" id="toRegister">註冊</a></div>
+      </div>
+
+      <!-- 註冊視圖 -->
+      <div id="registerView" hidden>
+        <label>帳號
+          <input id="regUser" type="text" placeholder="3–20 字母/數字/底線" />
+        </label>
+        <label>Email
+          <input id="regEmail" type="email" placeholder="you@example.com" />
+        </label>
+        <label>密碼
+          <input id="regPass" type="password" placeholder="至少 8 字元" />
+        </label>
+        <button class="primary" id="regBtn">送出註冊</button>
+        <div class="error" id="regError"></div>
+        <div class="footer"><a href="#" id="toLogin">← 返回登入</a></div>
+      </div>
+
+      <!-- API 設定 -->
+      <div class="api-config">
+        <details>
+          <summary class="muted">⚙️ 後端 API 設定</summary>
+          <input id="apiBase" type="url" placeholder="https://your-api.example.com" />
+          <small class="muted">預設：<code id="defaultApiBase">https://localhost:5000</code></small>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主應用 -->
+  <div id="app" hidden>
+    <header>
+      <div class="container">
+        <div class="row" style="justify-content: space-between; align-items: center">
+          <div>
+            <h1>🧬 Protein-Peptide Docking Platform</h1>
+            <p class="subtitle">Chain A = Protein · Chain B = Peptide</p>
+          </div>
+          <div id="userBadge"></div>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- 頂部導航 -->
+      <nav class="tabs">
+        <button class="tab active" data-tab="submit">📝 提交任務</button>
+        <button class="tab" data-tab="jobs">📋 任務歷史</button>
+        <button class="tab" data-tab="admin" id="adminTab" hidden>👨‍💼 管理員</button>
+      </nav>
+
+      <!-- 1. 提交任務 -->
+      <section id="submitTab" class="tab-content">
+        <div class="card">
+          <h2>📝 提交新的 Docking 任務</h2>
+
+          <!-- Receptor Input -->
+          <fieldset>
+            <legend>Receptor (蛋白質 - Chain A)</legend>
+            <div class="input-group">
+              <button type="button" class="seg active" data-mode="receptor-pdb">上傳 PDB</button>
+              <button type="button" class="seg" data-mode="receptor-seq">輸入序列</button>
+            </div>
+            <div id="receptor-pdb-input">
+              <label>PDB 文件
+                <input id="receptorFile" type="file" accept=".pdb" />
+              </label>
+              <small class="muted">或貼上 PDB 內容</small>
+              <textarea id="receptorPdb" rows="4" placeholder="ATOM      1  N   MET A   1..."></textarea>
+            </div>
+            <div id="receptor-seq-input" hidden>
+              <label>蛋白質序列（Protein 序列）
+                <textarea id="receptorSeq" rows="4" placeholder="MVHLTPEEKS..."></textarea>
+              </label>
+            </div>
+            <input id="receptorChain" type="text" value="A" placeholder="Chain ID (default: A)" />
+          </fieldset>
+
+          <!-- Peptide Input -->
+          <fieldset>
+            <legend>Peptide (肽段 - Chain B)</legend>
+            <div class="input-group">
+              <button type="button" class="seg active" data-mode="peptide-seq">輸入序列</button>
+              <button type="button" class="seg" data-mode="peptide-pdb">上傳 PDB</button>
+              <button type="button" class="seg" data-mode="peptide-csv">批量 CSV</button>
+            </div>
+            <div id="peptide-seq-input">
+              <label>肽段序列
+                <input id="peptideSeq" type="text" placeholder="RPKLGYAA（單條肽段）" />
+              </label>
+            </div>
+            <div id="peptide-pdb-input" hidden>
+              <textarea id="peptidePdb" rows="4" placeholder="ATOM      1  N   LEU B   1..."></textarea>
+            </div>
+            <div id="peptide-csv-input" hidden>
+              <label>CSV 文件（name,peptide）
+                <input id="peptideCsv" type="file" accept=".csv" />
+              </label>
+              <div id="csvPreview" class="muted"></div>
+            </div>
+            <input id="peptideChain" type="text" value="B" placeholder="Chain ID (default: B)" />
+          </fieldset>
+
+          <!-- Binding Site Constraints -->
+          <fieldset>
+            <legend>結合位點約束（選填）</legend>
+            <label>結合位點殘基（Chain A）
+              <input id="bindingSite" type="text" placeholder="A:120-140 或 A:Y45,A:K48" />
+            </label>
+            <small class="muted">留空 = 原生預測（無約束）</small>
+          </fieldset>
+
+          <!-- Docking Config -->
+          <fieldset>
+            <legend>Docking 配置</legend>
+            <div class="row">
+              <label>Swarms
+                <input id="swarms" type="number" min="1" value="10" />
+              </label>
+              <label>Glowworms/Swarm
+                <input id="glowworms" type="number" min="1" value="5" />
+              </label>
+              <label>Steps
+                <input id="steps" type="number" min="1" value="100" />
+              </label>
+            </div>
+          </fieldset>
+
+          <!-- Output Config -->
+          <fieldset>
+            <legend>輸出配置</legend>
+            <div class="row">
+              <label>Top N Complexes
+                <input id="topComplexes" type="number" min="1" max="99" value="9" />
+              </label>
+            </div>
+          </fieldset>
+
+          <button class="primary large" id="submitBtn">🚀 提交任務</button>
+          <div class="info" id="submitInfo"></div>
+        </div>
+      </section>
+
+      <!-- 2. 任務歷史 -->
+      <section id="jobsTab" class="tab-content" hidden>
+        <div class="card">
+          <h2>📋 任務歷史</h2>
+          <div id="jobsList"></div>
+        </div>
+      </section>
+
+      <!-- 3. 管理員面板 -->
+      <section id="adminTab" class="tab-content" hidden>
+        <div class="card">
+          <h2>👨‍💼 管理員面板</h2>
+          <div id="adminPanel"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <p class="muted">🧬 Protein-Peptide Docking Platform · <a href="https://github.com/jong-liu/protein-peptide-docking-task" target="_blank">GitHub</a></p>
+    </footer>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+[Unit]
+Description=Protein-Peptide Docking Platform API Server
+Documentation=https://github.com/jong-liu/protein-peptide-docking-task
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=docking-api
+Group=docking-api
+WorkingDirectory=/opt/docking-api
+
+# Environment file — create with: sudo install -D -m 0640 -o docking-api -g docking-api .env /etc/docking-api/.env
+EnvironmentFile=/etc/docking-api/.env
+
+# Virtual environment
+Environment="PATH=/opt/docking-api/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin"
+
+# Start the Flask server
+ExecStart=/opt/docking-api/.venv/bin/python /opt/docking-api/backend/api_server.py
+
+# Restart on failure
+Restart=always
+RestartSec=10
+
+# Process management
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# Security hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/opt/docking-api/jobs /opt/docking-api/results /opt/docking-api/logs /opt/docking-api/backend/data
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=docking-api
+
+[Install]
+WantedBy=multi-user.target

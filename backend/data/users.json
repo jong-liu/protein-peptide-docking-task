@@ -1,0 +1,14 @@
+{
+  "admin": {
+    "password": "89bddff326f944db7bf8926f36b1dbc0:272453c71ba3f3faba8a3909a210bfc3a3466f320922e4b850a6c276a734800c",
+    "email": "admin@localhost",
+    "role": "admin",
+    "approved": true
+  },
+  "demo": {
+    "password": "814ed0c0d8c0cce88273bffa119b21aa:a8517c2c5c7facd98233c1ead060970aa741af55b80a7dde29575cb2036b7561",
+    "email": "demo@localhost",
+    "role": "user",
+    "approved": true
+  }
+}
