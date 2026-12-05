@@ -1,0 +1,35 @@
+{
+  "job_name": "Demo Flexible Peptide Docking",
+  "description": "Configuration optimized for flexible peptide",
+  "receptor": {
+    "filename": "sample-receptor.pdb",
+    "type": "pdb",
+    "chain": "A"
+  },
+  "peptide": {
+    "filename": "sample-peptide.pdb",
+    "type": "pdb",
+    "chain": "A"
+  },
+  "parameters": {
+    "docking_algorithm": "lightdock",
+    "number_of_runs": 200,
+    "number_of_steps": 300,
+    "glowworms_per_run": 15,
+    "refine_mode": "true",
+    "receptor_flexibility": "0.0",
+    "peptide_flexibility": "0.8",
+    "allow_peptide_rotation": true
+  },
+  "post_processing": {
+    "clustering_method": "rmsd",
+    "clustering_threshold": 2.5,
+    "top_poses": 9,
+    "scoring_method": "consensus"
+  },
+  "environment": {
+    "temperature": 310.15,
+    "ph": 7.4,
+    "ionic_strength": 0.15
+  }
+}

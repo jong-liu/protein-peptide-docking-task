@@ -1,0 +1,26 @@
+{
+  "job_name": "Demo Quick Test (5-minute completion)",
+  "description": "Minimal configuration for rapid testing",
+  "receptor": {
+    "filename": "sample-receptor.pdb",
+    "type": "pdb",
+    "chain": "A"
+  },
+  "peptide": {
+    "filename": "sample-peptide.pdb",
+    "type": "pdb",
+    "chain": "A"
+  },
+  "parameters": {
+    "docking_algorithm": "lightdock",
+    "number_of_runs": 5,
+    "number_of_steps": 20,
+    "glowworms_per_run": 3,
+    "refine_mode": "false"
+  },
+  "post_processing": {
+    "clustering_method": "rmsd",
+    "clustering_threshold": 3.0,
+    "top_poses": 3
+  }
+}

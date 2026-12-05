@@ -1,0 +1,173 @@
+{
+  "job_id": "demo-job-001",
+  "job_name": "Demo Lectin-Peptide Docking",
+  "status": "completed",
+  "submitted_at": "2026-12-05T10:00:00Z",
+  "completed_at": "2026-12-05T10:45:30Z",
+  "runtime_seconds": 2730,
+  "execution_summary": {
+    "phase": "complete",
+    "total_poses_generated": 1000,
+    "poses_after_filtering": 95,
+    "top_poses": 9
+  },
+  "docking_statistics": {
+    "algorithm": "LightDock",
+    "receptor_file": "sample-receptor.pdb",
+    "peptide_file": "sample-peptide.pdb",
+    "number_of_runs": 100,
+    "number_of_steps": 200,
+    "glowworms_per_run": 10,
+    "total_evaluations": 200000
+  },
+  "top_9_poses": [
+    {
+      "rank": 1,
+      "pose_id": "pose_0001",
+      "ligand_rmsd": 1.23,
+      "interface_rmsd": 0.89,
+      "docking_score": 95.34,
+      "refine_score": 92.11,
+      "consensus_score": 93.73,
+      "binding_energy_kcal_mol": -8.5,
+      "cluster_size": 23,
+      "representative": true,
+      "pdb_file": "top_pose_01.pdb"
+    },
+    {
+      "rank": 2,
+      "pose_id": "pose_0045",
+      "ligand_rmsd": 1.56,
+      "interface_rmsd": 1.12,
+      "docking_score": 91.23,
+      "refine_score": 88.45,
+      "consensus_score": 89.84,
+      "binding_energy_kcal_mol": -7.8,
+      "cluster_size": 18,
+      "representative": true,
+      "pdb_file": "top_pose_02.pdb"
+    },
+    {
+      "rank": 3,
+      "pose_id": "pose_0092",
+      "ligand_rmsd": 2.01,
+      "interface_rmsd": 1.45,
+      "docking_score": 87.12,
+      "refine_score": 84.67,
+      "consensus_score": 85.90,
+      "binding_energy_kcal_mol": -6.9,
+      "cluster_size": 15,
+      "representative": true,
+      "pdb_file": "top_pose_03.pdb"
+    },
+    {
+      "rank": 4,
+      "pose_id": "pose_0156",
+      "ligand_rmsd": 2.34,
+      "interface_rmsd": 1.78,
+      "docking_score": 83.45,
+      "refine_score": 81.23,
+      "consensus_score": 82.34,
+      "binding_energy_kcal_mol": -6.2,
+      "cluster_size": 12,
+      "representative": true,
+      "pdb_file": "top_pose_04.pdb"
+    },
+    {
+      "rank": 5,
+      "pose_id": "pose_0203",
+      "ligand_rmsd": 2.67,
+      "interface_rmsd": 2.01,
+      "docking_score": 79.56,
+      "refine_score": 77.89,
+      "consensus_score": 78.73,
+      "binding_energy_kcal_mol": -5.5,
+      "cluster_size": 10,
+      "representative": true,
+      "pdb_file": "top_pose_05.pdb"
+    },
+    {
+      "rank": 6,
+      "pose_id": "pose_0267",
+      "ligand_rmsd": 2.89,
+      "interface_rmsd": 2.23,
+      "docking_score": 75.34,
+      "refine_score": 73.67,
+      "consensus_score": 74.51,
+      "binding_energy_kcal_mol": -4.8,
+      "cluster_size": 8,
+      "representative": true,
+      "pdb_file": "top_pose_06.pdb"
+    },
+    {
+      "rank": 7,
+      "pose_id": "pose_0334",
+      "ligand_rmsd": 3.12,
+      "interface_rmsd": 2.45,
+      "docking_score": 71.23,
+      "refine_score": 69.45,
+      "consensus_score": 70.34,
+      "binding_energy_kcal_mol": -4.1,
+      "cluster_size": 7,
+      "representative": true,
+      "pdb_file": "top_pose_07.pdb"
+    },
+    {
+      "rank": 8,
+      "pose_id": "pose_0401",
+      "ligand_rmsd": 3.45,
+      "interface_rmsd": 2.67,
+      "docking_score": 67.12,
+      "refine_score": 65.23,
+      "consensus_score": 66.18,
+      "binding_energy_kcal_mol": -3.4,
+      "cluster_size": 6,
+      "representative": true,
+      "pdb_file": "top_pose_08.pdb"
+    },
+    {
+      "rank": 9,
+      "pose_id": "pose_0468",
+      "ligand_rmsd": 3.78,
+      "interface_rmsd": 2.89,
+      "docking_score": 63.01,
+      "refine_score": 61.12,
+      "consensus_score": 62.07,
+      "binding_energy_kcal_mol": -2.7,
+      "cluster_size": 5,
+      "representative": true,
+      "pdb_file": "top_pose_09.pdb"
+    }
+  ],
+  "clustering_analysis": {
+    "total_clusters": 42,
+    "primary_cluster_size": 23,
+    "primary_cluster_rmsd_threshold": 2.5,
+    "top_cluster_rmsd_range": [0.0, 2.5]
+  },
+  "quality_metrics": {
+    "receptor_validation": "passed",
+    "peptide_validation": "passed",
+    "structure_quality": "good",
+    "coverage": "excellent"
+  },
+  "files": {
+    "input_receptor": "sample-receptor.pdb",
+    "input_peptide": "sample-peptide.pdb",
+    "top_poses_directory": "top_poses/",
+    "trajectory_file": "trajectory.nc",
+    "analysis_report": "analysis_report.pdf"
+  },
+  "environment": {
+    "temperature": 298.15,
+    "ph": 7.4,
+    "ionic_strength": 0.15
+  },
+  "computing_resources": {
+    "cpu_hours": 2.5,
+    "memory_peak_mb": 512,
+    "storage_mb": 145,
+    "node": "compute-node-01"
+  },
+  "notes": "Demo job completed successfully. All quality metrics passed. Top 9 poses represent excellent binding modes with varying binding geometries."
+}

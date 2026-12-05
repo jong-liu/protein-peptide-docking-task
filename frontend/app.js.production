@@ -1,0 +1,369 @@
+/**
+ * Protein-Peptide Docking Platform — Frontend Application (Production)
+ * 
+ * Features:
+ * - User authentication (JWT)
+ * - Job submission
+ * - Job history tracking
+ * - Admin panel
+ * 
+ * Production Configuration:
+ * - API Base: https://140.114.98.97:5000
+ * - Frontend: https://jong-liu.github.io/protein-peptide-docking-task
+ * - Auth: JWT Token (HS256, 24-hour expiry)
+ */
+
+// ── LocalStorage Helpers ──────────────────────────────
+const LS = {
+  get: (k, def = "") => localStorage.getItem(k) || def,
+  set: (k, v) => localStorage.setItem(k, v),
+  del: (k) => localStorage.removeItem(k),
+};
+
+// ── API Configuration ─────────────────────────────────
+// 🔒 PRODUCTION: Use HTTPS endpoint at 140.114.98.97
+const DEFAULT_API_BASE = "https://140.114.98.97:5000";
+
+function apiBase() {
+  const stored = LS.get("kif2c_api_base", DEFAULT_API_BASE);
+  return stored.replace(/\/$/, "");
+}
+
+function setApiBase(url) {
+  LS.set("kif2c_api_base", url);
+}
+
+function token() {
+  return LS.get("kif2c_token");
+}
+
+function username() {
+  return LS.get("kif2c_username");
+}
+
+function userRole() {
+  return LS.get("kif2c_role", "user");
+}
+
+// ── API Helper ────────────────────────────────────────
+/**
+ * Universal HTTP client with automatic JWT Bearer token injection
+ * @param {string} path - API endpoint path (e.g., '/api/jobs')
+ * @param {object} opts - Fetch options (method, body, headers, etc.)
+ * @returns {Promise<object>} Parsed JSON response
+ */
+async function api(path, opts = {}) {
+  const base = apiBase();
+  const headers = {
+    "Content-Type": "application/json",
+    ...opts.headers,
+  };
+
+  // Inject JWT Bearer token if available
+  if (token()) {
+    headers["Authorization"] = `Bearer ${token()}`;
+  }
+
+  const url = `${base}${path}`;
+  
+  try {
+    const response = await fetch(url, {
+      ...opts,
+      headers,
+    });
+
+    // Auto-logout on 401 (unauthorized)
+    if (response.status === 401) {
+      doLogout();
+      throw new Error("Session expired. Please log in again.");
+    }
+
+    const data = await response.json();
+    
+    if (!response.ok) {
+      throw new Error(data.error || `HTTP ${response.status}`);
+    }
+    
+    return data;
+  } catch (err) {
+    console.error(`API Error [${path}]:`, err.message);
+    throw err;
+  }
+}
+
+// ── Authentication Functions ──────────────────────────
+async function doLogin() {
+  const username = document.getElementById("login-username").value.trim();
+  const password = document.getElementById("login-password").value.trim();
+
+  if (!username || !password) {
+    alert("Please enter both username and password.");
+    return;
+  }
+
+  try {
+    const result = await api("/api/login", {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    });
+
+    // Store JWT token and user info
+    LS.set("kif2c_token", result.token);
+    LS.set("kif2c_username", result.username);
+    LS.set("kif2c_role", result.role);
+
+    // Hide login overlay and enter app
+    enterApp();
+  } catch (err) {
+    alert(`Login failed: ${err.message}`);
+  }
+}
+
+async function doRegister() {
+  const username = document.getElementById("register-username").value.trim();
+  const password = document.getElementById("register-password").value.trim();
+  const confirmPassword = document.getElementById("register-confirm-password").value.trim();
+
+  if (!username || !password || !confirmPassword) {
+    alert("All fields are required.");
+    return;
+  }
+
+  if (password !== confirmPassword) {
+    alert("Passwords do not match.");
+    return;
+  }
+
+  if (password.length < 8) {
+    alert("Password must be at least 8 characters.");
+    return;
+  }
+
+  try {
+    await api("/api/register", {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    });
+
+    alert("Registration successful! Please wait for admin approval before logging in.");
+    switchAuthView("login");
+    document.getElementById("register-username").value = "";
+    document.getElementById("register-password").value = "";
+    document.getElementById("register-confirm-password").value = "";
+  } catch (err) {
+    alert(`Registration failed: ${err.message}`);
+  }
+}
+
+function doLogout() {
+  LS.del("kif2c_token");
+  LS.del("kif2c_username");
+  LS.del("kif2c_role");
+  document.getElementById("loginOverlay").style.display = "flex";
+  document.getElementById("app").style.display = "none";
+}
+
+function enterApp() {
+  document.getElementById("loginOverlay").style.display = "none";
+  document.getElementById("app").style.display = "block";
+  
+  const user = username();
+  const role = userRole();
+  document.getElementById("userBadge").textContent = `${user} (${role})`;
+  
+  // Show admin tab only for admin users
+  const adminTab = document.getElementById("adminTab");
+  if (adminTab) {
+    adminTab.style.display = role === "admin" ? "block" : "none";
+  }
+
+  refreshJobs();
+}
+
+function switchAuthView(view) {
+  document.getElementById("loginView").style.display = view === "login" ? "block" : "none";
+  document.getElementById("registerView").style.display = view === "register" ? "block" : "none";
+}
+
+// ── Settings Functions ────────────────────────────────
+function updateApiBase() {
+  const newUrl = document.getElementById("apiBaseInput").value.trim();
+  if (newUrl) {
+    setApiBase(newUrl);
+    alert(`API base updated to: ${newUrl}`);
+  }
+}
+
+function resetApiBase() {
+  setApiBase(DEFAULT_API_BASE);
+  document.getElementById("apiBaseInput").value = DEFAULT_API_BASE;
+  alert(`API base reset to default: ${DEFAULT_API_BASE}`);
+}
+
+// ── Job Submission ────────────────────────────────────
+function buildJobSpec() {
+  const receptorFile = document.getElementById("receptorFile").files[0];
+  const peptideFile = document.getElementById("peptideFile").files[0];
+  const bindingSite = document.getElementById("bindingSite").value.trim();
+
+  if (!receptorFile || !peptideFile) {
+    alert("Please select both receptor and peptide PDB files.");
+    return null;
+  }
+
+  if (!bindingSite) {
+    alert("Please define binding site restraints.");
+    return null;
+  }
+
+  return {
+    receptor: {
+      filename: receptorFile.name,
+      type: "pdb",
+    },
+    peptide: {
+      filename: peptideFile.name,
+      type: "pdb",
+    },
+    binding_site: bindingSite,
+    docking_params: {
+      method: "lightdock",
+      swarms: parseInt(document.getElementById("swarms").value) || 10,
+      glowworms: parseInt(document.getElementById("glowworms").value) || 200,
+    },
+  };
+}
+
+async function submitJob() {
+  const spec = buildJobSpec();
+  if (!spec) return;
+
+  try {
+    const result = await api("/api/jobs", {
+      method: "POST",
+      body: JSON.stringify(spec),
+    });
+
+    alert(`Job submitted successfully! Job ID: ${result.job_id}`);
+    document.getElementById("jobForm").reset();
+    document.getElementById("jobsTab").click();
+    refreshJobs();
+  } catch (err) {
+    alert(`Job submission failed: ${err.message}`);
+  }
+}
+
+// ── Job History ───────────────────────────────────────
+async function refreshJobs() {
+  try {
+    const result = await api("/api/jobs");
+    const tbody = document.getElementById("jobsTableBody");
+    tbody.innerHTML = "";
+
+    result.jobs.forEach((job) => {
+      const row = document.createElement("tr");
+      row.innerHTML = `
+        <td>${job.id.substring(0, 8)}...</td>
+        <td>${new Date(job.created_at).toLocaleString()}</td>
+        <td><span class="status-${job.status}">${job.status}</span></td>
+        <td>
+          <button onclick="viewJobDetails('${job.id}')">View</button>
+          ${job.status === "completed" ? `<button onclick="viewResults('${job.id}')">Results</button>` : ""}
+        </td>
+      `;
+      tbody.appendChild(row);
+    });
+  } catch (err) {
+    console.error("Failed to refresh jobs:", err);
+  }
+}
+
+async function viewJobDetails(jobId) {
+  try {
+    const result = await api(`/api/jobs/${jobId}`);
+    const details = JSON.stringify(result.job, null, 2);
+    alert(`Job Details:\n\n${details}`);
+  } catch (err) {
+    alert(`Failed to load job details: ${err.message}`);
+  }
+}
+
+function viewResults(jobId) {
+  // Redirect to results page
+  const resultsUrl = `${window.location.origin}${window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/'))}results.html?job_id=${jobId}`;
+  window.open(resultsUrl, "_blank");
+}
+
+// ── Admin Panel ───────────────────────────────────────
+async function loadAdminPanel() {
+  try {
+    const result = await api("/api/admin/users");
+    const tbody = document.getElementById("usersTableBody");
+    tbody.innerHTML = "";
+
+    result.users.forEach((user) => {
+      const row = document.createElement("tr");
+      const statusClass = user.status === "approved" ? "approved" : "pending";
+      row.innerHTML = `
+        <td>${user.username}</td>
+        <td>${user.role}</td>
+        <td><span class="status-${statusClass}">${user.status}</span></td>
+        <td>
+          ${user.status === "pending" ? `<button onclick="approveUser('${user.username}')">Approve</button>` : "Approved"}
+        </td>
+      `;
+      tbody.appendChild(row);
+    });
+  } catch (err) {
+    console.error("Failed to load admin panel:", err);
+    alert(`Admin panel error: ${err.message}`);
+  }
+}
+
+async function approveUser(username) {
+  if (!confirm(`Approve user "${username}"?`)) return;
+
+  try {
+    await api(`/api/admin/users/${username}/approve`, { method: "POST" });
+    alert(`User "${username}" approved!`);
+    loadAdminPanel();
+  } catch (err) {
+    alert(`Approval failed: ${err.message}`);
+  }
+}
+
+// ── Page Initialization ───────────────────────────────
+document.addEventListener("DOMContentLoaded", () => {
+  // Check if user is already logged in
+  if (token() && username()) {
+    enterApp();
+  }
+
+  // Update API base input field
+  document.getElementById("apiBaseInput").value = apiBase();
+
+  // Event listeners
+  document.getElementById("loginBtn").addEventListener("click", doLogin);
+  document.getElementById("registerBtn").addEventListener("click", doRegister);
+  document.getElementById("logoutLink").addEventListener("click", doLogout);
+  document.getElementById("submitJobBtn").addEventListener("click", submitJob);
+  document.getElementById("updateApiBaseBtn").addEventListener("click", updateApiBase);
+  document.getElementById("resetApiBaseBtn").addEventListener("click", resetApiBase);
+  
+  // Tab switching
+  document.getElementById("jobsTab").addEventListener("click", () => {
+    document.getElementById("jobsPanel").style.display = "block";
+    document.getElementById("adminPanel").style.display = "none";
+    refreshJobs();
+  });
+
+  document.getElementById("adminTab").addEventListener("click", () => {
+    document.getElementById("jobsPanel").style.display = "none";
+    document.getElementById("adminPanel").style.display = "block";
+    loadAdminPanel();
+  });
+
+  // Auth view switching
+  document.getElementById("switchToRegister").addEventListener("click", () => switchAuthView("register"));
+  document.getElementById("switchToLogin").addEventListener("click", () => switchAuthView("login"));
+});
