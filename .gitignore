@@ -50,3 +50,15 @@ outputs/
 *.pdb
 *.cif
 *.mmcif
+
+# 使用者資料庫（含密碼雜湊）——絕不進 repo
+backend/data/users.json
+jobs/
+
+# 引擎環境（本機建置，見 ENGINES_SETUP.md）
+# LightDock 需 Python 3.11 + numpy<2；PyRosetta 需 numpy>=2，故不能共用
+.venv-engine/
+.venv-rosetta/
+
+# Claude Code 工作目錄——最常見 token 洩漏來源，永不 commit
+.claude/

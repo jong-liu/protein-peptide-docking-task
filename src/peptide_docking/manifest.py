@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union
 
 
 class StageStatus(str, Enum):
@@ -55,9 +55,15 @@ class ArtifactRecord:
 
     @classmethod
     def from_file(
-        cls, file_path: Path, stage: str, description: str = ""
+        cls, file_path: Union[str, Path], stage: str, description: str = ""
     ) -> "ArtifactRecord":
-        """Create artifact record from file on disk."""
+        """Create artifact record from file on disk.
+
+        Accepts a str as well as a Path: nearly every call site in dag.py passes
+        str(...), which previously raised "'str' object has no attribute 'stat'"
+        and aborted the stage that was recording the artifact.
+        """
+        file_path = Path(file_path)
         sha256 = cls.compute_hash(file_path)
         return cls(
             path=str(file_path),
@@ -168,12 +174,13 @@ class ManifestRecord:
 
     def add_artifact(
         self,
-        file_path: Path,
+        file_path: Union[str, Path],
         stage: str,
         description: str = "",
         compute_hash: bool = True,
     ) -> ArtifactRecord:
-        """Add an artifact record."""
+        """Add an artifact record. Accepts a str path as well as a Path."""
+        file_path = Path(file_path)
         if compute_hash:
             artifact = ArtifactRecord.from_file(file_path, stage, description)
         else:

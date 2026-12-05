@@ -47,8 +47,18 @@ class TestFlexPepDockRunner:
         runner = FlexPepDockRunner(receptor_path, peptide_path, config, tmp_path)
         assert runner.working_dir.exists()
 
-    def test_refine_pose_success(self, tmp_path):
-        """Successfully refine a single pose."""
+    def test_refine_pose_rejects_non_complex(self, tmp_path):
+        """
+        A single-body structure is not refinable and must be rejected.
+
+        This replaces an earlier test that fed the receptor alone to
+        refine_pose and asserted it got a file back. That only passed because
+        the adapter was a stub which copied its input and returned a
+        hardcoded score of -50.0. FlexPepDock refines a receptor+peptide
+        complex and selects the peptide by chain, so a receptor-only input has
+        no peptide to refine and the adapter now says so instead of inventing
+        a result.
+        """
         from peptide_docking.schema import RefinementConfig
 
         receptor_path = Path(__file__).parent / "fixtures" / "test_receptor.pdb"
@@ -57,11 +67,21 @@ class TestFlexPepDockRunner:
 
         runner = FlexPepDockRunner(receptor_path, peptide_path, config, tmp_path)
 
-        # Test pose (can be any valid PDB)
-        result = runner.refine_pose(receptor_path, 0)
-        assert result is not None
-        assert result["pose_index"] == 0
-        assert Path(result["output_pdb"]).exists()
+        with pytest.raises(FlexPepDockError):
+            runner.refine_pose(receptor_path, 0)
+
+    def test_refine_pose_missing_input(self, tmp_path):
+        """A missing pose file is reported, not skipped."""
+        from peptide_docking.schema import RefinementConfig
+
+        receptor_path = Path(__file__).parent / "fixtures" / "test_receptor.pdb"
+        peptide_path = Path(__file__).parent / "fixtures" / "test_peptide.pdb"
+        config = RefinementConfig(decoys_per_pose=1, max_workers=4)
+
+        runner = FlexPepDockRunner(receptor_path, peptide_path, config, tmp_path)
+
+        with pytest.raises(FlexPepDockError, match="Input pose not found"):
+            runner.refine_pose(tmp_path / "ghost.pdb", 0)
 
 
 class TestScoreParser:

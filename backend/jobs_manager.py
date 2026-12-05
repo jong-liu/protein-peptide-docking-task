@@ -9,10 +9,36 @@ Handles:
 
 import json
 import os
+import tempfile
 import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
+
+
+def _write_json_atomic(path: Path, data: Dict) -> None:
+    """Write JSON so readers never observe a partial file.
+
+    Opening the target with "w" truncates it before the new bytes land, so a
+    concurrent reader could see an empty file and fail with
+    "Expecting value: line 1 column 1". Jobs are updated from the pipeline's
+    background thread while clients poll, so that window was reachable in
+    practice. Writing a sibling temp file and renaming it is atomic on POSIX.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 class JobsManager:
@@ -32,6 +58,12 @@ class JobsManager:
             job_id (str): Unique job identifier
         """
         job_id = str(uuid.uuid4())[:12]  # Short UUID
+
+        # Stamp the generated id into the spec itself: the pipeline builds a
+        # JobRequest from this dict, and JobRequest requires job_id. Without
+        # this, every submitted job failed validation immediately.
+        job_spec = {**job_spec, "job_id": job_id}
+
         job_data = {
             "job_id": job_id,
             "user_id": user_id,
@@ -42,9 +74,7 @@ class JobsManager:
             "result_url": None,
         }
 
-        job_path = self.jobs_dir / f"{job_id}.json"
-        with open(job_path, "w") as f:
-            json.dump(job_data, f, indent=2)
+        _write_json_atomic(self.jobs_dir / f"{job_id}.json", job_data)
 
         return job_id
 
@@ -70,10 +100,14 @@ class JobsManager:
         """
         jobs = []
         for job_file in sorted(self.jobs_dir.glob("*.json"), reverse=True)[:limit]:
-            with open(job_file, "r") as f:
-                job_data = json.load(f)
-                if user_id is None or job_data.get("user_id") == user_id:
-                    jobs.append(job_data)
+            try:
+                with open(job_file, "r") as f:
+                    job_data = json.load(f)
+            except (json.JSONDecodeError, OSError):
+                # Skip an unreadable job rather than failing the whole listing.
+                continue
+            if user_id is None or job_data.get("user_id") == user_id:
+                jobs.append(job_data)
         return jobs
 
     def update_job_status(
@@ -99,9 +133,7 @@ class JobsManager:
         if error:
             job["error"] = error
 
-        job_path = self.jobs_dir / f"{job_id}.json"
-        with open(job_path, "w") as f:
-            json.dump(job, f, indent=2)
+        _write_json_atomic(self.jobs_dir / f"{job_id}.json", job)
 
         return True
 

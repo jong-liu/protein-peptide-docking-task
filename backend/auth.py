@@ -14,7 +14,21 @@ from functools import wraps
 from typing import Dict, Optional
 
 import jwt
-from flask import request, jsonify
+from flask import current_app, request, jsonify
+
+# Key under which api_server stores its AuthManager on the Flask app config.
+AUTH_MANAGER_CONFIG_KEY = "AUTH_MANAGER"
+
+
+def _get_auth_manager():
+    """Fetch the AuthManager from the active Flask app.
+
+    It is read from app.config rather than from the view's kwargs: Flask calls a
+    view with the URL rule's parameters only, so a decorator can never find an
+    "auth_manager" kwarg there — the previous approach made every authenticated
+    endpoint return HTTP 500.
+    """
+    return current_app.config.get(AUTH_MANAGER_CONFIG_KEY)
 
 
 class AuthManager:
@@ -78,8 +92,7 @@ def require_auth(f):
         if not token:
             return jsonify({"error": "Missing authorization token"}), 401
 
-        # Decode token (auth_manager must be passed as kwarg)
-        auth_manager = kwargs.pop("auth_manager", None)
+        auth_manager = _get_auth_manager()
         if not auth_manager:
             return jsonify({"error": "Internal error: auth_manager not configured"}), 500
 

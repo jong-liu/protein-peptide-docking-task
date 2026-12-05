@@ -28,18 +28,47 @@ from flask import Flask, jsonify, request
 from flask_cors import CORS
 from dotenv import load_dotenv
 
-from auth import AuthManager, require_auth, require_admin
-from jobs_manager import JobsManager
-from pipeline_runner import PipelineRunner
+# Support both invocation styles: run as a script (python backend/api_server.py),
+# where this directory is on sys.path, and imported as a package member
+# (from backend.api_server import app), as the tests do — where it is not.
+try:
+    from auth import AUTH_MANAGER_CONFIG_KEY, AuthManager, require_auth, require_admin
+    from jobs_manager import JobsManager
+    from pipeline_runner import PipelineRunner
+except ModuleNotFoundError:  # pragma: no cover - import-path shim
+    from backend.auth import (
+        AUTH_MANAGER_CONFIG_KEY,
+        AuthManager,
+        require_auth,
+        require_admin,
+    )
+    from backend.jobs_manager import JobsManager
+    from backend.pipeline_runner import PipelineRunner
 
 
 # ── Load environment ──────────────────────────────────
-load_dotenv()
+# Load backend/.env explicitly: load_dotenv() with no argument searches the
+# *current working directory*, so launching from the repo root (as systemd and
+# run.sh both do) silently found no .env and fell back to the insecure defaults
+# below — including JWT_SECRET="dev-secret-change-in-production".
+load_dotenv(Path(__file__).resolve().parent / ".env")
 
 PORT = int(os.environ.get("PORT", 5000))
 HOST = os.environ.get("HOST", "127.0.0.1")
 JWT_SECRET = os.environ.get("JWT_SECRET", "dev-secret-change-in-production")
 CORS_ORIGINS = os.environ.get("CORS_ORIGINS", "http://localhost:3000").split(",")
+
+# Refuse to run with a guessable signing key: anyone who knows it can mint
+# admin tokens. Only bypassed explicitly for local development.
+if not os.environ.get("ALLOW_INSECURE_JWT_SECRET"):
+    if JWT_SECRET == "dev-secret-change-in-production" or len(JWT_SECRET) < 32:
+        raise SystemExit(
+            "FATAL: JWT_SECRET is missing, too short (<32 chars), or still the "
+            "development default.\n"
+            f"  Expected it in: {Path(__file__).resolve().parent / '.env'}\n"
+            "  Generate one:   python3 -c \"import secrets; print(secrets.token_hex(32))\"\n"
+            "  (set ALLOW_INSECURE_JWT_SECRET=1 to override for local dev only)"
+        )
 
 JOBS_DIR = os.environ.get("JOBS_DIR", "./jobs")
 RESULTS_DIR = os.environ.get("RESULTS_DIR", "./results")
@@ -71,6 +100,9 @@ CORS(app, origins=CORS_ORIGINS, allow_headers=["Authorization", "Content-Type"])
 # ── Managers ──────────────────────────────────────────
 auth_manager = AuthManager(JWT_SECRET)
 jobs_manager = JobsManager(JOBS_DIR, RESULTS_DIR)
+
+# require_auth / require_admin read the manager from here.
+app.config[AUTH_MANAGER_CONFIG_KEY] = auth_manager
 
 
 def _on_job_update(job_id: str, status: str, error: str = None, result_url: str = None):
@@ -210,16 +242,20 @@ def register():
 
 @app.route("/api/jobs", methods=["POST"])
 @require_auth
-def submit_job(auth_manager=auth_manager):
+def submit_job():
     """Submit new docking job."""
     try:
         user = request.user
         job_spec = request.get_json() or {}
 
-        # Basic validation (JobRequest schema is validated in pipeline)
-        required_keys = ["receptor", "peptide", "docking"]
-        if not all(k in job_spec for k in required_keys):
-            return jsonify({"error": f"Missing required fields: {required_keys}"}), 400
+        # Basic validation (full JobRequest schema is validated in the pipeline).
+        # Only the fields JobRequest itself requires are checked here: "docking"
+        # and the other stage configs carry default_factory values, so demanding
+        # them rejected valid specs — including every file in demo/.
+        required_keys = ["receptor", "peptide"]
+        missing = [k for k in required_keys if k not in job_spec]
+        if missing:
+            return jsonify({"error": f"Missing required fields: {missing}"}), 400
 
         # Create job
         job_id = jobs_manager.create_job(user["user_id"], job_spec)
@@ -237,7 +273,7 @@ def submit_job(auth_manager=auth_manager):
 
 @app.route("/api/jobs", methods=["GET"])
 @require_auth
-def list_jobs(auth_manager=auth_manager):
+def list_jobs():
     """List jobs (all if admin, only user's if regular user)."""
     try:
         user = request.user
@@ -256,7 +292,7 @@ def list_jobs(auth_manager=auth_manager):
 
 @app.route("/api/jobs/<job_id>", methods=["GET"])
 @require_auth
-def get_job(job_id, auth_manager=auth_manager):
+def get_job(job_id):
     """Get job status."""
     try:
         user = request.user
@@ -278,7 +314,7 @@ def get_job(job_id, auth_manager=auth_manager):
 
 @app.route("/api/results/<job_id>", methods=["GET"])
 @require_auth
-def get_results(job_id, auth_manager=auth_manager):
+def get_results(job_id):
     """Get job results."""
     try:
         user = request.user
@@ -315,7 +351,7 @@ def get_results(job_id, auth_manager=auth_manager):
 @app.route("/api/admin/users", methods=["GET"])
 @require_auth
 @require_admin
-def admin_list_users(auth_manager=auth_manager):
+def admin_list_users():
     """List all users (admin only)."""
     try:
         users = _load_users()
@@ -333,7 +369,7 @@ def admin_list_users(auth_manager=auth_manager):
 @app.route("/api/admin/users/<username>/approve", methods=["POST"])
 @require_auth
 @require_admin
-def admin_approve_user(username, auth_manager=auth_manager):
+def admin_approve_user(username):
     """Approve pending user (admin only)."""
     try:
         users = _load_users()

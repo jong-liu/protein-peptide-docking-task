@@ -12,7 +12,8 @@
 set -e
 
 # 配置
-API_BASE="${1:-https://140.114.98.97:5000}"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+API_BASE="${1:-${API_BASE:-https://140.114.98.97/docking}}"
 ADMIN_USER="admin"
 DEMO_USER="demo"
 TEST_RESULTS=()
@@ -87,8 +88,13 @@ print_header "测试 2️⃣: 管理员登录"
 echo "目标: POST /api/login"
 echo "用户: $ADMIN_USER"
 
-# 从 .env 读取密码（如果可用）
-ADMIN_PASS="${ADMIN_PASSWORD:-pcLyuadmin2026}"
+# 从 .env 读取密码。不内置预设值：本文件已提交到公开 repo，
+# 任何写死的密码都等同于公开。
+ADMIN_PASS="${ADMIN_PASSWORD:-$(grep -m1 '^ADMIN_PASSWORD=' "$REPO_ROOT/backend/.env" 2>/dev/null | cut -d= -f2-)}"
+if [ -z "$ADMIN_PASS" ]; then
+    echo "FATAL: 找不到 ADMIN_PASSWORD（请设定环境变数或填好 backend/.env）" >&2
+    exit 1
+fi
 
 LOGIN_RESPONSE=$(curl -s -k -w "\n%{http_code}" -X POST "$API_BASE/api/login" \
     -H "Content-Type: application/json" \
@@ -125,7 +131,11 @@ print_header "测试 3️⃣: 演示用户登录"
 echo "目标: POST /api/login"
 echo "用户: $DEMO_USER"
 
-DEMO_PASS="${DEMO_PASSWORD:-pcLyudemo2026}"
+DEMO_PASS="${DEMO_PASSWORD:-$(grep -m1 '^DEMO_PASSWORD=' "$REPO_ROOT/backend/.env" 2>/dev/null | cut -d= -f2-)}"
+if [ -z "$DEMO_PASS" ]; then
+    echo "FATAL: 找不到 DEMO_PASSWORD（请设定环境变数或填好 backend/.env）" >&2
+    exit 1
+fi
 
 DEMO_LOGIN_RESPONSE=$(curl -s -k -w "\n%{http_code}" -X POST "$API_BASE/api/login" \
     -H "Content-Type: application/json" \

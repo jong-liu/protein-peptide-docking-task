@@ -9,9 +9,11 @@ Protein-Peptide Docking Platform
   python3 scripts/integration-test-production.py https://140.114.98.97:5000
 """
 
+import os
 import sys
 import json
 import requests
+from pathlib import Path
 from datetime import datetime
 from urllib.parse import urljoin
 import ssl
@@ -24,14 +26,48 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 # 配置
 # ============================================================================
 
-DEFAULT_API_BASE = "https://140.114.98.97:5000"
+DEFAULT_API_BASE = os.environ.get("API_BASE", "https://140.114.98.97/docking")
 FRONTEND_URL = "https://jong-liu.github.io/protein-peptide-docking-task"
 
-ADMIN_USERNAME = "admin"
-ADMIN_PASSWORD = "pcLyuadmin2026"
 
-DEMO_USERNAME = "demo"
-DEMO_PASSWORD = "pcLyudemo2026"
+def _creds_from_backend_env():
+    """Read credentials out of backend/.env (gitignored) when not in the shell env.
+
+    Credentials must never be hardcoded here: this file is committed to a public
+    repository, so the literals that used to live here (pcLyuadmin2026 /
+    pcLyudemo2026) are public and unusable as real passwords.
+    """
+    env_file = Path(__file__).resolve().parent.parent / "backend" / ".env"
+    values = {}
+    if env_file.is_file():
+        for line in env_file.read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, val = line.partition("=")
+            values[key.strip()] = val.strip()
+    return values
+
+
+_env = _creds_from_backend_env()
+
+
+def _cred(key, default=""):
+    return os.environ.get(key) or _env.get(key, default)
+
+
+ADMIN_USERNAME = _cred("ADMIN_USERNAME", "admin")
+ADMIN_PASSWORD = _cred("ADMIN_PASSWORD")
+
+DEMO_USERNAME = _cred("DEMO_USERNAME", "demo")
+DEMO_PASSWORD = _cred("DEMO_PASSWORD")
+
+if not ADMIN_PASSWORD or not DEMO_PASSWORD:
+    sys.exit(
+        "FATAL: no credentials found.\n"
+        "  Set ADMIN_PASSWORD / DEMO_PASSWORD in the environment, or populate\n"
+        f"  {Path(__file__).resolve().parent.parent / 'backend' / '.env'}"
+    )
 
 # ============================================================================
 # 颜色输出
@@ -359,13 +395,15 @@ class IntegrationTests:
         try:
             # 创建 Job
             job_spec = {
-                "receptor": {"filename": "test_receptor.pdb", "type": "pdb"},
-                "peptide": {"filename": "test_peptide.pdb", "type": "pdb"},
-                "binding_site": "A:1-50",
-                "docking_params": {
-                    "method": "lightdock",
+                # Field names follow JobRequest in src/peptide_docking/schema.py,
+                # which is the authoritative contract.
+                "receptor": {"path": "test_receptor.pdb", "source": "pdb", "chain": "A"},
+                "peptide": {"path": "test_peptide.pdb", "source": "pdb", "chain": "B"},
+                "binding_site_residues": ["A:1", "A:2", "A:3"],
+                "docking": {
                     "swarms": 10,
-                    "glowworms": 200
+                    "glowworms": 200,
+                    "steps": 20
                 }
             }
             
@@ -380,7 +418,8 @@ class IntegrationTests:
             
             self.runner.info(f"HTTP 状态码: {resp.status_code}")
             
-            if resp.status_code in [200, 201] and 'job_id' in data:
+            # POST /api/jobs queues the work and answers 202 Accepted.
+            if resp.status_code in [200, 201, 202] and 'job_id' in data:
                 job_id = data['job_id']
                 self.runner.success(f"Job 提交成功")
                 self.runner.info(f"Job ID: {job_id}")
@@ -408,7 +447,8 @@ class IntegrationTests:
         """运行所有测试"""
         print(f"\n{colored('🚀 开始前后端集成测试', Colors.CYAN)}")
         print(f"{colored(f'API 基地址: {self.api_base}', Colors.CYAN)}")
-        print(f"{colored(f'测试时间: {datetime.now().strftime(\"%Y-%m-%d %H:%M:%S\")}', Colors.CYAN)}\n")
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        print(f"{colored(f'测试时间: {timestamp}', Colors.CYAN)}\n")
         
         self.test_1_health_check()
         self.test_2_admin_login()

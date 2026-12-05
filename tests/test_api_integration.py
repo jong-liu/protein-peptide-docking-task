@@ -14,6 +14,7 @@ Or use: bash scripts/test-api.sh (manual HTTP tests)
 import json
 import os
 import sys
+import uuid
 import pytest
 import tempfile
 from pathlib import Path
@@ -23,28 +24,44 @@ from pathlib import Path
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 
+TEST_ADMIN_PASSWORD = "admin"
+TEST_DEMO_PASSWORD = "demo"
+
+
 @pytest.fixture(scope="session")
 def api_app():
-    """Create Flask app for testing."""
-    import tempfile
-    from backend.api_server import app
-    
-    # Use temporary databases
-    temp_dir = tempfile.mkdtemp()
-    
-    # Override environment
+    """Create Flask app for testing, isolated from the real deployment.
+
+    The environment must be set *before* importing backend.api_server: that
+    module reads its directories, JWT secret and seed credentials into
+    module-level constants at import time, so overriding them afterwards had no
+    effect — the tests silently ran against the real data dir and the real
+    backend/.env credentials, which is why they could not log in.
+    """
+    temp_dir = tempfile.mkdtemp(prefix="docking-api-tests-")
+
     os.environ["JOBS_DIR"] = os.path.join(temp_dir, "jobs")
     os.environ["RESULTS_DIR"] = os.path.join(temp_dir, "results")
     os.environ["DATA_DIR"] = os.path.join(temp_dir, "data")
     os.environ["LOGS_DIR"] = os.path.join(temp_dir, "logs")
-    os.environ["JWT_SECRET"] = "test-secret-key"
-    
-    for d in [os.environ.get("JOBS_DIR"), os.environ.get("RESULTS_DIR"), 
-              os.environ.get("DATA_DIR"), os.environ.get("LOGS_DIR")]:
-        os.makedirs(d, exist_ok=True)
-    
-    app.config["TESTING"] = True
-    return app
+    # At least 32 chars: api_server refuses to start with a weak signing key.
+    os.environ["JWT_SECRET"] = "test-only-jwt-secret-padded-to-32-chars"
+    os.environ["ADMIN_USERNAME"] = "admin"
+    os.environ["ADMIN_PASSWORD"] = TEST_ADMIN_PASSWORD
+    os.environ["DEMO_USERNAME"] = "demo"
+    os.environ["DEMO_PASSWORD"] = TEST_DEMO_PASSWORD
+
+    for key in ("JOBS_DIR", "RESULTS_DIR", "DATA_DIR", "LOGS_DIR"):
+        os.makedirs(os.environ[key], exist_ok=True)
+
+    from backend import api_server
+
+    # Seeding normally happens in api_server's __main__ block, which does not
+    # run on import, so the test users would not exist.
+    api_server._init_users()
+
+    api_server.app.config["TESTING"] = True
+    return api_server.app
 
 
 @pytest.fixture
@@ -58,7 +75,7 @@ def admin_token(api_client):
     """Get admin JWT token."""
     response = api_client.post(
         "/api/login",
-        json={"username": "admin", "password": "admin"},
+        json={"username": "admin", "password": TEST_ADMIN_PASSWORD},
     )
     assert response.status_code == 200
     return response.json["token"]
@@ -67,7 +84,9 @@ def admin_token(api_client):
 @pytest.fixture
 def user_token(api_client, admin_token):
     """Create and get regular user token."""
-    # Register user
+    # Register user. The app's users.json is seeded once per session, so by the
+    # second test that needs this fixture "testuser" already exists and register
+    # answers 409 — treat that as success instead of failing on ordering.
     reg_response = api_client.post(
         "/api/register",
         json={
@@ -76,8 +95,10 @@ def user_token(api_client, admin_token):
             "password": "password123",
         },
     )
-    assert reg_response.status_code == 201
-    
+    assert reg_response.status_code in (201, 409), (
+        f"unexpected register status {reg_response.status_code}: {reg_response.data!r}"
+    )
+
     # Approve user (as admin)
     headers = {"Authorization": f"Bearer {admin_token}"}
     approve_response = api_client.post(
@@ -93,6 +114,29 @@ def user_token(api_client, admin_token):
     )
     assert login_response.status_code == 200
     return login_response.json["token"]
+
+
+@pytest.fixture
+def fresh_user_token(api_client, admin_token):
+    """Token for a brand-new approved user, with no job history of its own."""
+    username = f"user-{uuid.uuid4().hex[:8]}"
+    password = "password123"
+
+    reg = api_client.post(
+        "/api/register",
+        json={"username": username, "email": f"{username}@example.com", "password": password},
+    )
+    assert reg.status_code == 201, f"register failed: {reg.data!r}"
+
+    approve = api_client.post(
+        f"/api/admin/users/{username}/approve",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert approve.status_code == 200, f"approve failed: {approve.data!r}"
+
+    login = api_client.post("/api/login", json={"username": username, "password": password})
+    assert login.status_code == 200, f"login failed: {login.data!r}"
+    return login.json["token"]
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -124,7 +168,7 @@ class TestAuthentication:
         """Test admin login."""
         response = api_client.post(
             "/api/login",
-            json={"username": "admin", "password": "admin"},
+            json={"username": "admin", "password": TEST_ADMIN_PASSWORD},
         )
         assert response.status_code == 200
         data = response.json
@@ -270,9 +314,14 @@ class TestJobSubmission:
 class TestJobHistory:
     """Test job listing and status retrieval."""
     
-    def test_list_jobs_empty(self, api_client, user_token):
-        """Test listing jobs (empty)."""
-        headers = {"Authorization": f"Bearer {user_token}"}
+    def test_list_jobs_empty(self, api_client, fresh_user_token):
+        """A user who has submitted nothing sees an empty job list.
+
+        This uses its own freshly created user: the shared "testuser" accumulates
+        jobs from the submission tests, so asserting emptiness for that account
+        only held when this test ran first.
+        """
+        headers = {"Authorization": f"Bearer {fresh_user_token}"}
         response = api_client.get("/api/jobs", headers=headers)
         assert response.status_code == 200
         data = response.json

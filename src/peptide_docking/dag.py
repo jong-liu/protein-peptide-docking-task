@@ -7,6 +7,7 @@ Provides:
 - Execution context: job spec, manifest, working directory
 """
 
+import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
@@ -346,6 +347,10 @@ class ConstraintGenStage(StubStage):
     name = "constraint-gen"
     description = "Parse binding-site residues, generate restraints"
 
+    # Filename, relative to the job output directory, of the generated
+    # LightDock restraints file.
+    RESTRAINTS_FILENAME = "binding_site_restraints.txt"
+
     def validate(self, ctx: ExecutionContext) -> None:
         """Check binding site residues if provided."""
         if ctx.job_spec.binding_site_residues:
@@ -361,6 +366,80 @@ class ConstraintGenStage(StubStage):
                     raise ValueError(
                         f"Invalid residue number: {number} in {residue_str}"
                     )
+
+    def run(self, ctx: ExecutionContext) -> None:
+        """Write the binding-site restraints file LightDock consumes.
+
+        LightDock wants "R <chain>.<RESNAME>.<number>" lines, so the three-letter
+        residue name has to come from the prepared receptor; the job spec only
+        carries chain and number. Previously this stage validated the format and
+        produced nothing, so the binding site never reached the docking engine.
+        """
+        if ctx.dry_run:
+            return
+
+        residues = ctx.job_spec.binding_site_residues
+        if not residues:
+            return
+
+        receptor_pdb = ctx.output_dir / "receptor_prepared.pdb"
+        if not receptor_pdb.is_file():
+            raise ValueError(
+                f"Cannot generate restraints: prepared receptor not found at {receptor_pdb}"
+            )
+
+        # (chain, residue number) -> residue name, from PDB column positions.
+        residue_names: dict[tuple[str, int], str] = {}
+        for line in receptor_pdb.read_text().splitlines():
+            if not line.startswith(("ATOM", "HETATM")):
+                continue
+            try:
+                resname = line[17:20].strip().upper()
+                chain = line[21].strip().upper()
+                resnum = int(line[22:26])
+            except (IndexError, ValueError):
+                continue
+            residue_names.setdefault((chain, resnum), resname)
+
+        lines: list[str] = []
+        missing: list[str] = []
+        for residue_str in residues:
+            chain, number = residue_str.split(":")
+            chain = chain.strip().upper()
+            resnum = int(number)
+            resname = residue_names.get((chain, resnum))
+            if resname is None:
+                missing.append(residue_str)
+                continue
+            lines.append(f"R {chain}.{resname}.{resnum}")
+
+        if missing:
+            raise ValueError(
+                "Binding-site residues not present in the prepared receptor: "
+                f"{', '.join(missing)}"
+            )
+
+        restraints_path = ctx.output_dir / self.RESTRAINTS_FILENAME
+        restraints_path.write_text("\n".join(lines) + "\n")
+
+        ctx.manifest.add_artifact(
+            file_path=restraints_path,
+            stage=self.name,
+            description=f"LightDock binding-site restraints ({len(lines)} residues)",
+            compute_hash=True,
+        )
+
+
+def lightdock_pose_files(ctx: "ExecutionContext") -> list[Path]:
+    """Ranked LightDock complexes for this job, best first.
+
+    The adapter publishes them as lightdock/poses/pose_NNN.pdb; the zero-padded
+    names make lexical sorting match rank order.
+    """
+    poses_dir = ctx.output_dir / "lightdock" / "poses"
+    if not poses_dir.is_dir():
+        return []
+    return sorted(poses_dir.glob("pose_*.pdb"))
 
 
 class LightDockStage(StubStage):
@@ -398,6 +477,10 @@ class LightDockStage(StubStage):
         lightdock_dir = ctx.output_dir / "lightdock"
         config = ctx.job_spec.docking
 
+        # Pass the binding site through, when constraint-gen produced one.
+        restraints_path = ctx.output_dir / ConstraintGenStage.RESTRAINTS_FILENAME
+        restraints_file = restraints_path if restraints_path.is_file() else None
+
         try:
             results = run_lightdock_docking(
                 receptor_pdb=receptor_pdb,
@@ -405,6 +488,9 @@ class LightDockStage(StubStage):
                 config=config,
                 working_dir=lightdock_dir,
                 skip_if_missing=True,  # Don't fail if LightDock not installed
+                # Generate as many ranked complexes as filtering will retain.
+                top_n=ctx.job_spec.filtering.retain_poses,
+                restraints_file=restraints_file,
             )
 
             if results is None:
@@ -413,6 +499,17 @@ class LightDockStage(StubStage):
                     "LightDock not installed; skipping docking"
                 )
                 return
+
+            # Make the real cost visible: with binding-site restraints LightDock
+            # picks swarms around each restrained residue, so the count it runs
+            # can differ from the configured budget.
+            actual_swarms = results.get("num_swarms")
+            if actual_swarms and actual_swarms != config.swarms:
+                ctx.manifest.warnings.append(
+                    f"LightDock ran {actual_swarms} swarms "
+                    f"(configured {config.swarms}); with binding-site restraints "
+                    "the engine selects swarms per restrained residue."
+                )
 
             # Record artifacts
             for pose_file in results.get("pose_files", []):
@@ -431,9 +528,10 @@ class LightDockStage(StubStage):
         if ctx.dry_run:
             return
 
-        lightdock_dir = ctx.output_dir / "lightdock"
-        # Check if any poses were generated
-        pose_files = list(lightdock_dir.glob("lightdock_*.pdb"))
+        # Poses live in lightdock/poses/; the lightdock_*.pdb files at the top
+        # level are LightDock's processed *input* structures, not poses, so
+        # globbing for those reported success whenever setup had merely run.
+        pose_files = list(lightdock_pose_files(ctx))
         if not pose_files:
             # This is not necessarily a failure if LightDock wasn't installed
             pass  # Allow graceful degradation
@@ -447,10 +545,19 @@ class PoseFilteringStage(StubStage):
 
     def validate(self, ctx: ExecutionContext) -> None:
         """Check that LightDock poses exist."""
-        lightdock_dir = ctx.output_dir / "lightdock"
-        pose_files = list(lightdock_dir.glob("lightdock_*.pdb"))
+        pose_files = lightdock_pose_files(ctx)
 
         if not pose_files and not ctx.dry_run:
+            # The docking stage runs with skip_if_missing=True, so a missing
+            # LightDock install leaves a warning and no poses, and the failure
+            # only surfaces here. Name the real cause instead of reporting an
+            # empty directory.
+            if any("LightDock not installed" in w for w in ctx.manifest.warnings):
+                raise ValueError(
+                    "No LightDock poses: LightDock is not installed, so the "
+                    "docking stage was skipped. Install it into a Python <=3.11 "
+                    "environment and set LIGHTDOCK_PATH, then resubmit."
+                )
             raise ValueError("No LightDock poses found for filtering")
 
     def run(self, ctx: ExecutionContext) -> None:
@@ -458,10 +565,9 @@ class PoseFilteringStage(StubStage):
         if ctx.dry_run:
             return
 
-        lightdock_dir = ctx.output_dir / "lightdock"
-        pose_files = sorted(lightdock_dir.glob("lightdock_*.pdb"))
+        # Already ordered best-first by LightDock's scoring rank.
+        pose_files = lightdock_pose_files(ctx)
 
-        # Keep top N poses based on filename order (Lightdock already ranks)
         retain_poses = ctx.job_spec.filtering.retain_poses
         filtered_poses = pose_files[:min(retain_poses, len(pose_files))]
 
@@ -501,6 +607,10 @@ class FlexPepDockStage(StubStage):
     name = "flexpeptide-dock"
     description = "Run Rosetta FlexPepDock for top poses (Phase 3)"
 
+    # Recorded in the manifest when PyRosetta is absent, and checked by
+    # verify() to tell "legitimately skipped" from "ran and produced nothing".
+    SKIP_WARNING = "Rosetta/FlexPepDock not installed; skipping refinement"
+
     def validate(self, ctx: ExecutionContext) -> None:
         """Check filtered poses exist."""
         filtered_dir = ctx.output_dir / "filtered_poses"
@@ -533,20 +643,58 @@ class FlexPepDockStage(StubStage):
             )
 
             if results is None:
-                # Rosetta not installed, skip
-                ctx.manifest.warnings.append(
-                    "Rosetta/FlexPepDock not installed; skipping refinement"
-                )
+                # PyRosetta not installed, skip
+                ctx.manifest.warnings.append(self.SKIP_WARNING)
                 return
+
+            # Surface the adapter's own warnings (notably decoy under-sampling)
+            # rather than letting them pass silently.
+            for warning in results.get("warnings", []):
+                ctx.manifest.warnings.append(warning)
 
             # Record refined poses
             for refined_pose in results.get("refined_poses", []):
                 ctx.manifest.add_artifact(
                     file_path=refined_pose["output_pdb"],
                     stage=self.name,
-                    description=f"Refined pose {refined_pose['pose_index']}",
+                    description=(
+                        f"Refined pose {refined_pose['pose_index']} "
+                        f"(Rosetta total_score={refined_pose['score']:.3f}, "
+                        f"I_sc={refined_pose.get('interface_score')})"
+                    ),
                     compute_hash=False,
                 )
+
+            # Persist the scores so the scoring and report stages can attribute
+            # refined energies without re-running Rosetta.
+            scores_file = flexpeptide_dir / "refinement_scores.json"
+            scores_file.write_text(
+                json.dumps(
+                    {
+                        "decoys_per_pose": results.get("decoys_per_pose"),
+                        "best_score": results.get("best_score"),
+                        "poses": [
+                            {
+                                "pose_index": r["pose_index"],
+                                "refined_pdb": r["output_pdb"],
+                                "total_score": r["score"],
+                                "interface_score": r.get("interface_score"),
+                                "interface_bsa": r.get("interface_bsa"),
+                                "num_decoys": r.get("num_decoys"),
+                                "all_decoy_scores": r.get("all_decoy_scores", []),
+                            }
+                            for r in results.get("refined_poses", [])
+                        ],
+                    },
+                    indent=2,
+                )
+            )
+            ctx.manifest.add_artifact(
+                file_path=str(scores_file),
+                stage=self.name,
+                description="FlexPepDock refinement scores",
+                compute_hash=False,
+            )
 
         except Exception as e:
             raise RuntimeError(f"FlexPepDock refinement failed: {e}")
@@ -556,11 +704,20 @@ class FlexPepDockStage(StubStage):
         if ctx.dry_run:
             return
 
+        # Refinement is optional only because Rosetta may be absent. When it
+        # was skipped for that reason the stage records SKIP_WARNING; without
+        # that warning, producing no refined poses means the stage silently did
+        # nothing, which must not be reported as success.
+        if self.SKIP_WARNING in ctx.manifest.warnings:
+            return
+
         flexpeptide_dir = ctx.output_dir / "flexpeptide"
         refined_files = list(flexpeptide_dir.glob("pose_*_refined.pdb"))
-        # Allow graceful degradation if Rosetta not installed
         if not refined_files:
-            pass  # Non-fatal
+            raise ValueError(
+                f"FlexPepDock reported success but produced no refined poses in "
+                f"{flexpeptide_dir}"
+            )
 
 
 class ScoringQCStage(StubStage):
