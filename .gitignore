@@ -50,6 +50,12 @@ outputs/
 *.pdb
 *.cif
 *.mmcif
+# …but the tiny PDB fixtures the test suite depends on must be tracked,
+# otherwise CI (fresh checkout) fails with "Receptor PDB not found".
+!tests/fixtures/*.pdb
+# The demo sample structures are real committed demo assets; the API tests
+# submit against demo/sample-receptor.pdb, so they must be tracked too.
+!demo/sample-*.pdb
 
 # 使用者資料庫（含密碼雜湊）——絕不進 repo
 backend/data/users.json

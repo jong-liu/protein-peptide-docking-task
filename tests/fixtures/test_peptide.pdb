@@ -1,0 +1,16 @@
+HEADER    TEST PEPTIDE
+REMARK   1 TEST PEPTIDE FOR UNIT TESTS
+REMARK   1 SEQUENCE: RRWQWRMKKLG
+ATOM      1  N   ARG B   1      30.000  30.000  30.000  1.00 20.00           N
+ATOM      2  CA  ARG B   1      31.000  31.000  31.000  1.00 20.00           C
+ATOM      3  C   ARG B   1      32.000  32.000  32.000  1.00 20.00           C
+ATOM      4  O   ARG B   1      33.000  33.000  33.000  1.00 20.00           O
+ATOM      5  N   ARG B   2      32.000  32.000  32.000  1.00 20.00           N
+ATOM      6  CA  ARG B   2      33.000  33.000  33.000  1.00 20.00           C
+ATOM      7  C   ARG B   2      34.000  34.000  34.000  1.00 20.00           C
+ATOM      8  O   ARG B   2      35.000  35.000  35.000  1.00 20.00           O
+ATOM      9  N   TRP B   3      34.000  34.000  34.000  1.00 20.00           N
+ATOM     10  CA  TRP B   3      35.000  35.000  35.000  1.00 20.00           C
+ATOM     11  C   TRP B   3      36.000  36.000  36.000  1.00 20.00           C
+ATOM     12  O   TRP B   3      37.000  37.000  37.000  1.00 20.00           O
+END
