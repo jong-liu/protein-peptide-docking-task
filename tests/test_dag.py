@@ -13,6 +13,8 @@ from peptide_docking.dag import (
     ExecutionContext,
     InputValidationStage,
     PipelineDAG,
+    ReportStage,
+    Top9SelectionStage,
     build_default_dag,
 )
 from peptide_docking.manifest import ArtifactRecord, ManifestRecord, StageStatus
@@ -187,3 +189,132 @@ class TestExecutionContext:
             )
 
             assert ctx.dry_run is True
+
+
+class TestTopSelectionAndReport:
+    """
+    Top-N selection and report over multiple clusters.
+
+    The engine demo can only produce a single cluster (its few poses refine to
+    near-identical structures), so the multi-cluster path -- best-scoring
+    representative per cluster, clusters ranked by score, and the real score /
+    cluster id / cluster count carried into the report -- is covered here with
+    synthetic upstream artifacts.
+    """
+
+    def _context(self, sample_job_spec, tmp_path, top_complexes):
+        spec = dict(sample_job_spec)
+        spec["output"] = {"top_complexes": top_complexes}
+        job = JobRequest(**spec)
+        manifest = ManifestRecord(
+            job_id=job.job_id,
+            created_at=datetime.utcnow(),
+            input_hash="test",
+            git_commit="test",
+        )
+        return ExecutionContext(
+            job_spec=job,
+            working_dir=tmp_path / "work",
+            output_dir=tmp_path / "output",
+            manifest=manifest,
+        )
+
+    def _seed_upstream(self, output_dir):
+        """Three poses in two clusters, each pose carrying a distinct score."""
+        flex = output_dir / "flexpeptide"
+        flex.mkdir(parents=True, exist_ok=True)
+        poses = {
+            "pose_001_refined.pdb": 47.0,  # cluster 1, worse
+            "pose_002_refined.pdb": 39.0,  # cluster 1, best in cluster 1
+            "pose_003_refined.pdb": 42.0,  # cluster 2, alone
+        }
+        for name in poses:
+            (flex / name).write_text("ATOM\nTER\nEND\n")
+
+        (flex / "refinement_scores.json").write_text(
+            json.dumps(
+                {
+                    "decoys_per_pose": 1,
+                    "poses": [
+                        {
+                            "pose_index": i + 1,
+                            "refined_pdb": str(flex / name),
+                            "total_score": score,
+                        }
+                        for i, (name, score) in enumerate(poses.items())
+                    ],
+                }
+            )
+        )
+
+        clustering = output_dir / "clustering"
+        clustering.mkdir(parents=True, exist_ok=True)
+        (clustering / "clusters.json").write_text(
+            json.dumps(
+                {
+                    "num_poses": 3,
+                    "num_clusters": 2,
+                    "assignments": [
+                        {"pose_id": 0, "pdb_path": str(flex / "pose_001_refined.pdb"), "cluster_id": 1},
+                        {"pose_id": 1, "pdb_path": str(flex / "pose_002_refined.pdb"), "cluster_id": 1},
+                        {"pose_id": 2, "pdb_path": str(flex / "pose_003_refined.pdb"), "cluster_id": 2},
+                    ],
+                }
+            )
+        )
+
+    def test_selection_picks_best_per_cluster_ranked_by_score(
+        self, sample_job_spec, tmp_path
+    ):
+        ctx = self._context(sample_job_spec, tmp_path, top_complexes=9)
+        self._seed_upstream(ctx.output_dir)
+
+        Top9SelectionStage().run(ctx)
+
+        data = json.loads((ctx.output_dir / "top_selection" / "top_selection.json").read_text())
+        assert data["num_clusters"] == 2
+        assert data["num_selected"] == 2  # one representative per cluster
+
+        selected = data["selected_poses"]
+        # Rank 1 is the best score overall (39.0, cluster 1's best representative),
+        # rank 2 is cluster 2 (42.0) -- not cluster 1's worse 47.0 pose.
+        assert selected[0]["rank"] == 1
+        assert selected[0]["score"] == 39.0
+        assert selected[0]["pdb_path"].endswith("pose_002_refined.pdb")
+        assert selected[0]["cluster_id"] == 1
+        assert selected[1]["score"] == 42.0
+        assert selected[1]["cluster_id"] == 2
+        # The worse pose in cluster 1 is never selected as a representative.
+        assert all(not p["pdb_path"].endswith("pose_001_refined.pdb") for p in selected)
+
+    def test_selection_caps_at_top_complexes(self, sample_job_spec, tmp_path):
+        ctx = self._context(sample_job_spec, tmp_path, top_complexes=1)
+        self._seed_upstream(ctx.output_dir)
+
+        Top9SelectionStage().run(ctx)
+
+        data = json.loads((ctx.output_dir / "top_selection" / "top_selection.json").read_text())
+        assert data["num_selected"] == 1
+        assert data["selected_poses"][0]["score"] == 39.0  # the single best
+
+    def test_report_carries_real_scores_and_cluster_counts(
+        self, sample_job_spec, tmp_path
+    ):
+        ctx = self._context(sample_job_spec, tmp_path, top_complexes=9)
+        self._seed_upstream(ctx.output_dir)
+
+        Top9SelectionStage().run(ctx)
+        ReportStage().run(ctx)
+
+        report_dir = ctx.output_dir / "report"
+        summary = json.loads((report_dir / "summary.json").read_text())
+        assert summary["num_clusters"] == 2
+
+        csv_text = (report_dir / "ranked_poses.csv").read_text()
+        rows = [r.split(",") for r in csv_text.strip().splitlines()[1:]]
+        # Real scores reach the score column -- not the old 0.0 placeholder.
+        assert rows[0][2] == "39.0"
+        assert rows[1][2] == "42.0"
+        # cluster_id column is populated from the clustering stage.
+        assert rows[0][3] == "1"
+        assert rows[1][3] == "2"

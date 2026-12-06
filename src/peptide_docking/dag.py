@@ -858,6 +858,37 @@ class RMSDClusteringStage(StubStage):
             pass
 
 
+def _load_refinement_scores(flexpeptide_dir: Path) -> dict:
+    """
+    Map each refined pose's file name to its Rosetta ``total_score``.
+
+    Keyed by file name because that is unique per pose and stable across the
+    relative/absolute path spellings the upstream stages use. Returns an empty
+    map when refinement was skipped or produced no scores, in which case
+    callers fall back to ordering poses without energies.
+    """
+    scores_file = flexpeptide_dir / "refinement_scores.json"
+    if not scores_file.exists():
+        return {}
+    try:
+        data = json.loads(scores_file.read_text())
+    except (json.JSONDecodeError, OSError):
+        return {}
+
+    result: dict = {}
+    for pose in data.get("poses", []):
+        refined = pose.get("refined_pdb")
+        score = pose.get("total_score")
+        if refined is not None and score is not None:
+            result[Path(refined).name] = float(score)
+    return result
+
+
+def _score_sort_key(score: Optional[float]):
+    """Sort key placing lower (better) Rosetta scores first and unscored last."""
+    return (score is None, score if score is not None else 0.0)
+
+
 class Top9SelectionStage(StubStage):
     """Stage 10: Top 9 selection."""
 
@@ -877,62 +908,89 @@ class Top9SelectionStage(StubStage):
         if ctx.dry_run:
             return
 
-        import json
-
-        # Load clustering results
         clustering_dir = ctx.output_dir / "clustering"
         cluster_file = clustering_dir / "clusters.json"
+        flexpeptide_dir = ctx.output_dir / "flexpeptide"
+
+        # Join each candidate pose to its refined energy so the selection -- and
+        # the final report downstream -- carry real scores instead of the 0.0
+        # placeholder they used to show.
+        score_by_name = _load_refinement_scores(flexpeptide_dir)
+
+        def score_of(pdb_path) -> Optional[float]:
+            return score_by_name.get(Path(pdb_path).name)
+
+        top_n = ctx.job_spec.output.top_complexes
+        num_clusters = 0
 
         if not cluster_file.exists():
             ctx.manifest.warnings.append("No clustering data; selecting top poses by score")
-            # Fallback: just collect all poses and sort by score
+            # Fallback: rank every available pose by score directly.
             filtered_dir = ctx.output_dir / "filtered_poses"
-            flexpeptide_dir = ctx.output_dir / "flexpeptide"
 
-            all_poses = []
-            if filtered_dir.exists():
-                all_poses.extend(filtered_dir.glob("pose_*.pdb"))
+            all_poses: list[Path] = []
             if flexpeptide_dir.exists():
                 all_poses.extend(flexpeptide_dir.glob("pose_*_refined.pdb"))
+            if not all_poses and filtered_dir.exists():
+                all_poses.extend(filtered_dir.glob("pose_*.pdb"))
 
-            # Fallback: use dummy scores (file size as proxy)
-            all_poses = sorted(all_poses)
-            top_poses = all_poses[: ctx.job_spec.output.top_complexes]
+            ranked = sorted(all_poses, key=lambda p: _score_sort_key(score_of(p)))
+            selected = [
+                {"pdb_path": str(p), "score": score_of(p), "cluster_id": None}
+                for p in ranked[:top_n]
+            ]
         else:
-            # Load cluster data
             with open(cluster_file, "r") as f:
                 cluster_data = json.load(f)
 
-            # For now: select one best pose per cluster, up to top_n
             assignments = cluster_data["assignments"]
-            cluster_map = {}
+            num_clusters = int(cluster_data.get("num_clusters", 0)) or len(
+                {a["cluster_id"] for a in assignments}
+            )
 
+            cluster_map: dict = {}
             for assign in assignments:
-                cid = assign["cluster_id"]
-                if cid not in cluster_map:
-                    cluster_map[cid] = []
-                cluster_map[cid].append(assign)
+                cluster_map.setdefault(assign["cluster_id"], []).append(assign)
 
-            top_poses = []
-            top_n = ctx.job_spec.output.top_complexes
+            # One representative per cluster: the lowest-total-score pose in it,
+            # so each reported binding mode is shown by its best decoy rather
+            # than by whichever pose happened to be listed first.
+            representatives = []
+            for cid, members in cluster_map.items():
+                best = min(members, key=lambda a: _score_sort_key(score_of(a["pdb_path"])))
+                representatives.append(
+                    {
+                        "pdb_path": best["pdb_path"],
+                        "cluster_id": int(cid),
+                        "score": score_of(best["pdb_path"]),
+                    }
+                )
 
-            for cid in sorted(cluster_map.keys()):
-                # Pick first pose from each cluster (we'll refine scoring later)
-                if cluster_map[cid]:
-                    top_poses.append(Path(cluster_map[cid][0]["pdb_path"]))
-                    if len(top_poses) >= top_n:
-                        break
+            # Rank the representatives by score so rank 1 is the best binding
+            # mode overall, then keep the top N.
+            representatives.sort(key=lambda r: _score_sort_key(r["score"]))
+            selected = representatives[:top_n]
 
-        # Save top-9 list
+        # Assign ranks after the final ordering is fixed.
+        for rank, item in enumerate(selected, 1):
+            item["rank"] = rank
+
+        # Save top-N list
         selection_dir = ctx.output_dir / "top_selection"
         selection_dir.mkdir(parents=True, exist_ok=True)
 
         selection_data = {
-            "num_selected": len(top_poses),
-            "top_complexes": ctx.job_spec.output.top_complexes,
+            "num_selected": len(selected),
+            "top_complexes": top_n,
+            "num_clusters": num_clusters,
             "selected_poses": [
-                {"rank": i + 1, "pdb_path": str(p)}
-                for i, p in enumerate(top_poses)
+                {
+                    "rank": item["rank"],
+                    "pdb_path": item["pdb_path"],
+                    "score": item["score"],
+                    "cluster_id": item["cluster_id"],
+                }
+                for item in selected
             ],
         }
 
@@ -951,7 +1009,9 @@ class Top9SelectionStage(StubStage):
         output_poses_dir = selection_dir / "poses"
         output_poses_dir.mkdir(parents=True, exist_ok=True)
 
-        for rank, pose_pdb in enumerate(top_poses, 1):
+        for item in selection_data["selected_poses"]:
+            pose_pdb = Path(item["pdb_path"])
+            rank = item["rank"]
             if pose_pdb.exists():
                 output_pdb = output_poses_dir / f"top_{rank:02d}.pdb"
                 with open(pose_pdb, "r") as src:
@@ -1005,11 +1065,15 @@ class ReportStage(StubStage):
         with open(selection_file, "r") as f:
             selection_data = json.load(f)
 
+        # Carry the real refined score and cluster id through to the report.
+        # A pose without a score (refinement skipped) is written as blank
+        # rather than a fabricated 0.0.
         pose_selections = [
             {
                 "rank": item["rank"],
                 "pdb_path": item["pdb_path"],
-                "score": item.get("score", 0.0),  # Fallback score
+                "score": item["score"] if item.get("score") is not None else "",
+                "cluster_id": item["cluster_id"] if item.get("cluster_id") is not None else "",
             }
             for item in selection_data.get("selected_poses", [])
         ]
@@ -1042,7 +1106,7 @@ class ReportStage(StubStage):
                 job_id=ctx.job_spec.job_id,
                 num_poses_total=selection_data.get("num_selected", 0),
                 num_poses_selected=len(pose_paths),
-                num_clusters=0,  # Would come from clustering stage if available
+                num_clusters=selection_data.get("num_clusters", 0),
             )
             ctx.manifest.add_artifact(
                 file_path=str(summary_path),
