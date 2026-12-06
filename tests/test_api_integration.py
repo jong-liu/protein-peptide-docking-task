@@ -27,6 +27,12 @@ from pathlib import Path
 TEST_ADMIN_PASSWORD = "admin"
 TEST_DEMO_PASSWORD = "demo"
 
+# A receptor these tests can legitimately submit. Receptor-from-sequence used
+# to be used here, but the pipeline has no structure-prediction step, so those
+# jobs were accepted and then failed during execution — the tests asserted a
+# submission that could never produce a result. demo/ is an allowed input root.
+DEMO_RECEPTOR = "demo/sample-receptor.pdb"
+
 
 @pytest.fixture(scope="session")
 def api_app():
@@ -250,8 +256,8 @@ class TestJobSubmission:
         
         job_spec = {
             "receptor": {
-                "source": "sequence",
-                "sequence": "MVHLTPEEKS",
+                "source": "pdb",
+                "path": DEMO_RECEPTOR,
                 "chain": "A",
             },
             "peptide": {
@@ -334,7 +340,7 @@ class TestJobHistory:
         
         # Submit job
         job_spec = {
-            "receptor": {"source": "sequence", "sequence": "MVHLTPEEKS"},
+            "receptor": {"source": "pdb", "path": DEMO_RECEPTOR},
             "peptide": {"source": "sequence", "sequence": "RPKLGYAA"},
             "docking": {"swarms": 10, "glowworms": 5, "steps": 100},
             "output": {"top_complexes": 9},
@@ -363,7 +369,7 @@ class TestJobHistory:
         
         # Submit job
         job_spec = {
-            "receptor": {"source": "sequence", "sequence": "MVHLTPEEKS"},
+            "receptor": {"source": "pdb", "path": DEMO_RECEPTOR},
             "peptide": {"source": "sequence", "sequence": "RPKLGYAA"},
             "docking": {"swarms": 10, "glowworms": 5, "steps": 100},
             "output": {"top_complexes": 9},
@@ -425,7 +431,7 @@ class TestAccessControl:
         
         # User submits job
         job_spec = {
-            "receptor": {"source": "sequence", "sequence": "MVHLTPEEKS"},
+            "receptor": {"source": "pdb", "path": DEMO_RECEPTOR},
             "peptide": {"source": "sequence", "sequence": "RPKLGYAA"},
             "docking": {"swarms": 10, "glowworms": 5, "steps": 100},
             "output": {"top_complexes": 9},

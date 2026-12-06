@@ -38,7 +38,7 @@ import subprocess
 from pathlib import Path
 from typing import Optional
 
-from peptide_docking.pdb_utils import count_atoms, normalize_complex
+from peptide_docking.pdb_utils import count_atoms, normalize_complex, strip_for_dfire
 from peptide_docking.schema import DockingConfig
 
 
@@ -196,6 +196,10 @@ class LightDockRunner:
 
         self._bin: Optional[Path] = None
 
+        # Populated by setup(): which atoms had to be removed from each input
+        # for the DFIRE scoring function to accept it.
+        self.stripped_atoms: dict = {}
+
     # ── Engine discovery ──────────────────────────────────────────────
 
     @property
@@ -272,8 +276,21 @@ class LightDockRunner:
         """
         # Copy inputs in under fixed names: the scripts derive their own
         # "lightdock_<stem>.pdb" names from these and resolve them relatively.
-        shutil.copyfile(self.receptor_pdb, self._local_receptor)
-        shutil.copyfile(self.peptide_pdb, self._local_peptide)
+        #
+        # Hydrogens are stripped on the way in. LightDock's default DFIRE
+        # scoring function refuses any structure containing them
+        # ("DFIRE only supports standard aminoacids without hydrogens"), which
+        # rules out most real inputs -- MD snapshots, NMR models, and anything
+        # Rosetta builds. LightDock's own --noh flag is not sufficient: it
+        # misses numeric-prefixed names such as "1H"/"2H" on N-terminal amines,
+        # so the run still aborts. The prepared artifacts keep their hydrogens;
+        # only this working copy is stripped.
+        receptor_strip = strip_for_dfire(self.receptor_pdb, self._local_receptor)
+        peptide_strip = strip_for_dfire(self.peptide_pdb, self._local_peptide)
+        self.stripped_atoms = {
+            "receptor": receptor_strip,
+            "peptide": peptide_strip,
+        }
 
         args = [
             RECEPTOR_LOCAL_NAME,

@@ -4,6 +4,7 @@ Protein-Peptide Docking Platform — REST API Server
 Endpoints:
 - POST /api/login              → Authenticate user
 - POST /api/register           → Register new user (pending approval)
+- POST /api/upload            → Upload a PDB structure, returns a usable path
 - POST /api/jobs              → Submit new docking job
 - GET  /api/jobs              → List user's jobs
 - GET  /api/jobs/<id>         → Get job status
@@ -35,6 +36,13 @@ try:
     from auth import AUTH_MANAGER_CONFIG_KEY, AuthManager, require_auth, require_admin
     from jobs_manager import JobsManager
     from pipeline_runner import PipelineRunner
+    from uploads import (
+        MAX_UPLOAD_BYTES,
+        UploadError,
+        allowed_input_roots,
+        resolve_input_path,
+        store_upload,
+    )
 except ModuleNotFoundError:  # pragma: no cover - import-path shim
     from backend.auth import (
         AUTH_MANAGER_CONFIG_KEY,
@@ -44,6 +52,13 @@ except ModuleNotFoundError:  # pragma: no cover - import-path shim
     )
     from backend.jobs_manager import JobsManager
     from backend.pipeline_runner import PipelineRunner
+    from backend.uploads import (
+        MAX_UPLOAD_BYTES,
+        UploadError,
+        allowed_input_roots,
+        resolve_input_path,
+        store_upload,
+    )
 
 
 # ── Load environment ──────────────────────────────────
@@ -75,6 +90,10 @@ RESULTS_DIR = os.environ.get("RESULTS_DIR", "./results")
 DATA_DIR = os.environ.get("DATA_DIR", "./backend/data")
 LOGS_DIR = os.environ.get("LOGS_DIR", "./logs")
 
+# Repository root; relative job-input paths (e.g. the bundled "demo/...") are
+# resolved against it, not against the server's working directory.
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
 ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "admin")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin")
 DEMO_USERNAME = os.environ.get("DEMO_USERNAME", "demo")
@@ -96,6 +115,10 @@ logger = logging.getLogger(__name__)
 # ── Flask app ─────────────────────────────────────────
 app = Flask(__name__)
 CORS(app, origins=CORS_ORIGINS, allow_headers=["Authorization", "Content-Type"])
+
+# Reject oversized uploads at the WSGI layer (HTTP 413) rather than buffering
+# the whole body first.
+app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
 
 # ── Managers ──────────────────────────────────────────
 auth_manager = AuthManager(JWT_SECRET)
@@ -240,6 +263,106 @@ def register():
         return jsonify({"error": "Internal server error"}), 500
 
 
+def _validate_structure_inputs(job_spec: dict) -> None:
+    """
+    Check the receptor/peptide inputs a submitted job names.
+
+    Enforces three things the pipeline would otherwise discover far too late,
+    or not at all:
+
+    * a ``pdb`` source must point at a file inside a permitted directory
+      (see uploads.resolve_input_path);
+    * a ``sequence`` source must actually carry a sequence;
+    * a receptor given as a sequence is rejected outright -- building a
+      receptor fold from sequence needs a structure-prediction tool that this
+      pipeline does not have, and the receptor preparation stage has no
+      sequence path at all, so such a job could only fail or silently produce
+      nothing.
+
+    Raises:
+        UploadError: With a message intended for the end user.
+    """
+    roots = allowed_input_roots(DATA_DIR, REPO_ROOT)
+
+    for role in ("receptor", "peptide"):
+        spec = job_spec.get(role)
+        if not isinstance(spec, dict):
+            raise UploadError(f"'{role}' must be an object")
+
+        source = spec.get("source", "pdb" if role == "receptor" else "sequence")
+
+        if source == "sequence":
+            if role == "receptor":
+                raise UploadError(
+                    "Receptor from sequence is not supported: this pipeline has no "
+                    "structure-prediction step, so there is nothing to fold a "
+                    "receptor sequence into. Upload a receptor PDB instead."
+                )
+            if not str(spec.get("sequence", "")).strip():
+                raise UploadError("Peptide sequence is empty")
+
+        elif source == "pdb":
+            resolved = resolve_input_path(
+                spec.get("path", ""), roots, base_dir=REPO_ROOT
+            )
+            # Normalise to the verified absolute path so the pipeline opens
+            # exactly what was checked, with no second resolution step.
+            spec["path"] = str(resolved)
+
+        else:
+            raise UploadError(
+                f"Unknown {role} source '{source}'; expected 'pdb' or 'sequence'"
+            )
+
+
+@app.route("/api/upload", methods=["POST"])
+@require_auth
+def upload_structure():
+    """
+    Accept a PDB structure upload and return a path usable in a job spec.
+
+    The web client holds the user's structure locally, but the job contract
+    names a server-side file, so this is the bridge between the two. Response:
+    ``{"path": "...", "filename": "...", "size_bytes": N, "atom_records": N}``.
+    """
+    try:
+        user = request.user
+
+        uploaded = request.files.get("file")
+        if uploaded is None:
+            return jsonify(
+                {"error": "No file part named 'file' in the request"}
+            ), 400
+
+        data = uploaded.read()
+        stored = store_upload(DATA_DIR, user["user_id"], uploaded.filename, data)
+
+        atom_records = sum(
+            1
+            for line in stored.read_text().splitlines()
+            if line.startswith(("ATOM", "HETATM"))
+        )
+        logger.info(
+            f"Upload stored for {user['username']}: {stored.name} "
+            f"({len(data)} bytes, {atom_records} atom records)"
+        )
+
+        return jsonify(
+            {
+                "path": str(stored),
+                "filename": stored.name,
+                "size_bytes": len(data),
+                "atom_records": atom_records,
+            }
+        ), 201
+
+    except UploadError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        logger.error(f"Upload error: {e}")
+        return jsonify({"error": "Internal server error"}), 500
+
+
 @app.route("/api/jobs", methods=["POST"])
 @require_auth
 def submit_job():
@@ -256,6 +379,14 @@ def submit_job():
         missing = [k for k in required_keys if k not in job_spec]
         if missing:
             return jsonify({"error": f"Missing required fields: {missing}"}), 400
+
+        # Validate the structure inputs before the job is queued, so the user
+        # gets the reason immediately instead of a job that fails minutes later
+        # deep inside the pipeline.
+        try:
+            _validate_structure_inputs(job_spec)
+        except UploadError as e:
+            return jsonify({"error": str(e)}), 400
 
         # Create job
         job_id = jobs_manager.create_job(user["user_id"], job_spec)

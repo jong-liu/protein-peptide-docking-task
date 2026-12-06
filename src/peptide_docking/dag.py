@@ -242,7 +242,21 @@ class ReceptorPrepStage(StubStage):
     def validate(self, ctx: ExecutionContext) -> None:
         """Check receptor source available."""
         receptor = ctx.job_spec.receptor
-        if receptor.source.value == "pdb" and receptor.path:
+
+        # There is no structure-prediction step in this pipeline, so a receptor
+        # given as a sequence cannot be turned into a structure. run() below
+        # returns early when there is no path, which previously made such a job
+        # "succeed" with no prepared receptor at all and fail later inside
+        # LightDock with an unrelated message.
+        if receptor.source.value == "sequence":
+            raise ValueError(
+                "Receptor from sequence is not supported: this pipeline has no "
+                "structure-prediction step. Supply the receptor as a PDB file."
+            )
+
+        if receptor.source.value == "pdb":
+            if not receptor.path:
+                raise ValueError("Receptor source is 'pdb' but no path was given")
             receptor_path = Path(receptor.path)
             if not receptor_path.exists():
                 raise ValueError(f"Receptor PDB not found: {receptor.path}")

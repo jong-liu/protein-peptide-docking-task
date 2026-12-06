@@ -47,7 +47,7 @@
         <details>
           <summary class="muted">⚙️ 後端 API 設定</summary>
           <input id="apiBase" type="url" placeholder="https://your-api.example.com" />
-          <small class="muted">預設：<code id="defaultApiBase">https://localhost:5000</code></small>
+          <small class="muted">預設：<code id="defaultApiBase">http://localhost:5000</code></small>
         </details>
       </div>
     </div>
@@ -85,19 +85,14 @@
             <legend>Receptor (蛋白質 - Chain A)</legend>
             <div class="input-group">
               <button type="button" class="seg active" data-mode="receptor-pdb">上傳 PDB</button>
-              <button type="button" class="seg" data-mode="receptor-seq">輸入序列</button>
+              <button type="button" class="seg" disabled title="本 pipeline 沒有結構預測步驟，無法從序列折疊出 receptor 結構">輸入序列（不支援）</button>
             </div>
             <div id="receptor-pdb-input">
               <label>PDB 文件
                 <input id="receptorFile" type="file" accept=".pdb" />
               </label>
-              <small class="muted">或貼上 PDB 內容</small>
+              <small class="muted">或直接貼上 PDB 內容（兩者皆可，檔案優先）</small>
               <textarea id="receptorPdb" rows="4" placeholder="ATOM      1  N   MET A   1..."></textarea>
-            </div>
-            <div id="receptor-seq-input" hidden>
-              <label>蛋白質序列（Protein 序列）
-                <textarea id="receptorSeq" rows="4" placeholder="MVHLTPEEKS..."></textarea>
-              </label>
             </div>
             <input id="receptorChain" type="text" value="A" placeholder="Chain ID (default: A)" />
           </fieldset>
@@ -108,14 +103,19 @@
             <div class="input-group">
               <button type="button" class="seg active" data-mode="peptide-seq">輸入序列</button>
               <button type="button" class="seg" data-mode="peptide-pdb">上傳 PDB</button>
-              <button type="button" class="seg" data-mode="peptide-csv">批量 CSV</button>
+              <button type="button" class="seg" disabled title="任務契約為一個任務一條 peptide；批量提交尚未實作">批量 CSV（未實作）</button>
             </div>
             <div id="peptide-seq-input">
               <label>肽段序列
-                <input id="peptideSeq" type="text" placeholder="RPKLGYAA（單條肽段）" />
+                <input id="peptideSeq" type="text" placeholder="RPKLGYAA（單條肽段，≤100 殘基）" />
               </label>
+              <small class="muted">伺服器端以 PyRosetta 建延伸構型（extended backbone）作為 docking 起點</small>
             </div>
             <div id="peptide-pdb-input" hidden>
+              <label>PDB 文件
+                <input id="peptideFile" type="file" accept=".pdb" />
+              </label>
+              <small class="muted">或直接貼上 PDB 內容</small>
               <textarea id="peptidePdb" rows="4" placeholder="ATOM      1  N   LEU B   1..."></textarea>
             </div>
             <div id="peptide-csv-input" hidden>
@@ -131,9 +131,15 @@
           <fieldset>
             <legend>結合位點約束（選填）</legend>
             <label>結合位點殘基（Chain A）
-              <input id="bindingSite" type="text" placeholder="A:120-140 或 A:Y45,A:K48" />
+              <input id="bindingSite" type="text" placeholder="A:152 或 A:120-140 或 A:152,A:156" />
             </label>
-            <small class="muted">留空 = 原生預測（無約束）</small>
+            <small class="muted">
+              留空 = 無約束。格式為 <code>鏈:殘基編號</code>，範圍與逗號分隔皆可；
+              不接受 <code>A:Y45</code> 這類帶殘基字母的寫法（殘基名由結構自行查出）。
+            </small>
+            <small class="muted">
+              ⚠️ 指定結合位點時，LightDock 會忽略上方 Swarms 設定，改為每個受限殘基配置 swarm。
+            </small>
           </fieldset>
 
           <!-- Docking Config -->
@@ -150,6 +156,26 @@
                 <input id="steps" type="number" min="1" value="100" />
               </label>
             </div>
+          </fieldset>
+
+          <!-- Refinement Config -->
+          <fieldset>
+            <legend>Refinement 配置（Rosetta FlexPepDock）</legend>
+            <div class="row">
+              <label>保留 poses 進入精修
+                <input id="retainPoses" type="number" min="1" max="500" value="10" />
+              </label>
+              <label>每個 pose 的 decoys
+                <input id="decoysPerPose" type="number" min="1" value="1" />
+              </label>
+            </div>
+            <small class="muted">
+              ⚠️ Rosetta 建議每個 pose <strong>至少 200 個 decoy</strong>（每個約 3 CPU-分鐘）。
+              低於 200 時結果會帶上「取樣不足」警告，不應用於科學結論。
+            </small>
+            <small class="muted">
+              未安裝 Rosetta 時此階段會被跳過，並在 manifest 註明；不會產生假的精修結果。
+            </small>
           </fieldset>
 
           <!-- Output Config -->

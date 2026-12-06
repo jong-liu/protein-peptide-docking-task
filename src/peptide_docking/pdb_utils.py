@@ -197,6 +197,97 @@ def normalize_complex(
     }
 
 
+_ATOM_NAME = slice(12, 16)
+_ELEMENT = slice(76, 78)
+
+
+def is_hydrogen(line: str) -> bool:
+    """
+    Report whether a coordinate record is a hydrogen (or deuterium).
+
+    The element column (77-78) is authoritative when present; it also keeps
+    mercury (``HG``) from being mistaken for a hydrogen. Otherwise the atom
+    name is used, after stripping any leading digit -- PDB names hydrogens both
+    as ``HB2`` and as ``1HB``, and missing the numeric-prefixed form is exactly
+    how LightDock's own ``--noh`` flag lets hydrogens through.
+    """
+    element = line[_ELEMENT].strip().upper() if len(line) >= 78 else ""
+    if element:
+        return element in ("H", "D")
+
+    name = line[_ATOM_NAME].strip().lstrip("0123456789")
+    return name[:1].upper() in ("H", "D")
+
+
+def strip_for_dfire(
+    source: Union[str, Path],
+    dest: Union[str, Path],
+    remove_hydrogens: bool = True,
+    remove_oxt: bool = True,
+) -> dict:
+    """
+    Write ``source`` to ``dest`` with the atoms DFIRE cannot score removed.
+
+    LightDock's default DFIRE scoring function aborts the whole run on two
+    kinds of atom, reporting both as "DFIRE only supports standard aminoacids
+    without hydrogens":
+
+    * **hydrogens** -- which rules out most real inputs: MD snapshots, NMR
+      models, and anything Rosetta builds all carry explicit hydrogens;
+    * **OXT**, the second C-terminal carboxyl oxygen, which Rosetta adds.
+
+    LightDock offers ``--noh`` and ``--noxt`` for this, but ``--noh`` misses
+    numeric-prefixed hydrogen names (``1H``, ``2H``) on N-terminal amines, so
+    the run still aborts. Stripping here is reliable.
+
+    Only the engine's working copy is stripped -- the prepared receptor and
+    peptide artifacts keep every atom, since Rosetta refinement wants the
+    hydrogens (and rebuilds any that are missing).
+
+    Atom serials are renumbered so the output stays contiguous.
+
+    Returns a dict with ``kept``, ``removed``, ``removed_hydrogens``,
+    ``removed_oxt`` and ``total``.
+    """
+    source = Path(source)
+    dest = Path(dest)
+
+    out: list[str] = []
+    kept = 0
+    removed_hydrogens = 0
+    removed_oxt = 0
+    serial = 0
+
+    for line in source.read_text().splitlines(keepends=True):
+        if not _is_coord_record(line):
+            out.append(line)
+            continue
+
+        if remove_hydrogens and is_hydrogen(line):
+            removed_hydrogens += 1
+            continue
+        if remove_oxt and line[_ATOM_NAME].strip().upper() == "OXT":
+            removed_oxt += 1
+            continue
+
+        serial += 1
+        kept += 1
+        padded = line.rstrip("\n").ljust(80)
+        out.append((padded[:6] + f"{serial:>5}" + padded[11:]).rstrip() + "\n")
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text("".join(out))
+
+    removed = removed_hydrogens + removed_oxt
+    return {
+        "kept": kept,
+        "removed": removed,
+        "removed_hydrogens": removed_hydrogens,
+        "removed_oxt": removed_oxt,
+        "total": kept + removed,
+    }
+
+
 def count_atoms(pdb_file: Union[str, Path]) -> int:
     """Count ATOM/HETATM records in a PDB file."""
     return sum(

@@ -19,24 +19,24 @@ const LS = {
 const DEFAULT_API_BASE = "http://localhost:5000";
 
 function apiBase() {
-  const stored = LS.get("kif2c_api_base", DEFAULT_API_BASE);
+  const stored = LS.get("ppdock_api_base", DEFAULT_API_BASE);
   return stored.replace(/\/$/, "");
 }
 
 function setApiBase(url) {
-  LS.set("kif2c_api_base", url);
+  LS.set("ppdock_api_base", url);
 }
 
 function token() {
-  return LS.get("kif2c_token");
+  return LS.get("ppdock_token");
 }
 
 function username() {
-  return LS.get("kif2c_username");
+  return LS.get("ppdock_username");
 }
 
 function userRole() {
-  return LS.get("kif2c_role", "user");
+  return LS.get("ppdock_role", "user");
 }
 
 // ── API Helper ────────────────────────────────────────
@@ -128,7 +128,7 @@ $("apiBase")?.addEventListener("change", () => {
 
 // API Base default display
 setText($("defaultApiBase"), DEFAULT_API_BASE);
-$("apiBase").value = LS.get("kif2c_api_base", DEFAULT_API_BASE);
+$("apiBase").value = LS.get("ppdock_api_base", DEFAULT_API_BASE);
 
 // Login
 $("loginBtn")?.addEventListener("click", async () => {
@@ -149,9 +149,9 @@ $("loginBtn")?.addEventListener("click", async () => {
       body: JSON.stringify({ username: user, password: pass }),
     });
 
-    LS.set("kif2c_token", data.token);
-    LS.set("kif2c_username", data.username);
-    LS.set("kif2c_role", data.role || "user");
+    LS.set("ppdock_token", data.token);
+    LS.set("ppdock_username", data.username);
+    LS.set("ppdock_role", data.role || "user");
 
     enterApp();
   } catch (e) {
@@ -189,9 +189,9 @@ $("regBtn")?.addEventListener("click", async () => {
 });
 
 function doLogout() {
-  LS.del("kif2c_token");
-  LS.del("kif2c_username");
-  LS.del("kif2c_role");
+  LS.del("ppdock_token");
+  LS.del("ppdock_username");
+  LS.del("ppdock_role");
   hide($("app"));
   show($("loginOverlay"));
   $("loginPass").value = "";
@@ -287,13 +287,124 @@ $qa("[data-mode]").forEach((btn) => {
   });
 });
 
+// ── Structure Upload ──────────────────────────────────
+
+const STANDARD_AA = "ACDEFGHIKLMNPQRSTVWY";
+
+// What the last submission actually uploaded and sent. Surfaced in the submit
+// confirmation so the user can verify it rather than trusting the form.
+let lastSubmitNotes = [];
+
+/**
+ * Send a structure to the server and return its stored path.
+ *
+ * The job contract (receptor.path / peptide.path) names a *server-side* file,
+ * so the bytes must reach the server before a job can reference them. This
+ * deliberately bypasses api(): that helper forces
+ * "Content-Type: application/json", but a multipart body needs the browser to
+ * set the header itself so it can include the boundary.
+ */
+async function uploadStructure(blob, filename) {
+  const form = new FormData();
+  form.append("file", blob, filename);
+
+  const headers = {};
+  if (token()) headers["Authorization"] = `Bearer ${token()}`;
+
+  const res = await fetch(apiBase() + "/api/upload", {
+    method: "POST",
+    headers,
+    body: form,
+  });
+
+  if (res.status === 401) {
+    doLogout();
+    throw new Error("會話已過期，請重新登入");
+  }
+  if (res.status === 413) {
+    throw new Error(`${filename} 太大，超過伺服器上傳上限`);
+  }
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `上傳失敗 (HTTP ${res.status})`);
+  }
+  return data; // { path, filename, size_bytes, atom_records }
+}
+
+/** Upload whichever of (file picker, pasted text) the user supplied. */
+async function resolveStructureInput({ fileEl, textEl, label }) {
+  const file = fileEl?.files?.[0];
+  if (file) {
+    const info = await uploadStructure(file, file.name);
+    return { spec: { source: "pdb", path: info.path }, info };
+  }
+
+  const pasted = textEl?.value.trim();
+  if (pasted) {
+    const blob = new Blob([pasted], { type: "chemical/x-pdb" });
+    const info = await uploadStructure(blob, `${label}.pdb`);
+    return { spec: { source: "pdb", path: info.path }, info };
+  }
+
+  throw new Error(`請上傳或貼上 ${label} 的 PDB`);
+}
+
+/**
+ * Expand binding-site shorthand into the format the job contract accepts.
+ *
+ * The contract takes only ["A:152", ...] — chain, colon, integer. Users
+ * naturally type ranges and comma-separated lists, so those are expanded here;
+ * anything else is rejected by name rather than being sent off to fail
+ * server-side. Residue-letter forms like "A:Y45" are NOT accepted, because the
+ * pipeline looks the residue name up from the structure itself.
+ */
+function parseBindingSite(raw) {
+  const residues = [];
+
+  for (const part of raw.split(/[,;\s]+/).filter(Boolean)) {
+    const m = part.match(/^([A-Za-z0-9]):(\d+)(?:-(\d+))?$/);
+    if (!m) {
+      throw new Error(
+        `結合位點格式無法解析：「${part}」。` +
+          `可用格式：A:152（單一殘基）、A:120-140（範圍）、A:152,A:156（多個）`
+      );
+    }
+
+    const chain = m[1];
+    const start = parseInt(m[2], 10);
+    const end = m[3] ? parseInt(m[3], 10) : start;
+
+    if (end < start) {
+      throw new Error(`結合位點範圍起訖顛倒：「${part}」`);
+    }
+    if (end - start > 200) {
+      throw new Error(`結合位點範圍過大（${end - start + 1} 個殘基）：「${part}」`);
+    }
+
+    for (let n = start; n <= end; n++) residues.push(`${chain}:${n}`);
+  }
+
+  if (!residues.length) throw new Error("結合位點為空");
+  return [...new Set(residues)];
+}
+
+function intField(id, fallback) {
+  const value = parseInt($(id)?.value, 10);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
 // Submit job
 $("submitBtn")?.addEventListener("click", async () => {
   try {
-    // Collect form data
-    const jobSpec = buildJobSpec();
-
     $("submitBtn").disabled = true;
+    $("submitBtn").textContent = "上傳結構中…";
+    setHtml($("submitInfo"), "");
+    $("submitInfo").className = "info";
+
+    // Uploads happen inside buildJobSpec, so this must be awaited.
+    const jobSpec = await buildJobSpec();
+
     $("submitBtn").textContent = "提交中…";
 
     const data = await api("/api/jobs", {
@@ -303,16 +414,11 @@ $("submitBtn")?.addEventListener("click", async () => {
 
     setHtml(
       $("submitInfo"),
-      `✅ 任務已提交！Job ID: <code>${data.job_id}</code><br>
-       <small>請到「任務歷史」查看進度</small>`
+      `✅ 任務已提交！Job ID: <code>${data.job_id}</code><br>` +
+        lastSubmitNotes.map((n) => `<small>· ${n}</small>`).join("<br>") +
+        `<br><small>請到「任務歷史」查看進度</small>`
     );
-
-    // Clear form
     $("submitInfo").className = "info success";
-    setTimeout(() => {
-      $("submitInfo").className = "info";
-      setHtml($("submitInfo"), "");
-    }, 5000);
 
     // Refresh jobs list
     setTimeout(() => refreshJobs(), 1000);
@@ -325,76 +431,82 @@ $("submitBtn")?.addEventListener("click", async () => {
   }
 });
 
-function buildJobSpec() {
-  // Determine receptor mode
-  let receptorData;
-  if (!$("receptor-pdb-input").hidden) {
-    const pdbContent = $("receptorPdb").value.trim();
-    const file = $("receptorFile").files?.[0];
-    
-    if (!pdbContent && !file) {
-      throw new Error("請上傳或貼上 Receptor PDB");
-    }
-    
-    receptorData = {
-      source: "pdb",
-      path: file?.name || "receptor.pdb",
-    };
-  } else {
-    const seq = $("receptorSeq").value.trim();
-    if (!seq) throw new Error("請輸入 Receptor 序列");
-    receptorData = {
-      source: "sequence",
-      sequence: seq,
-    };
-  }
+async function buildJobSpec() {
+  const notes = [];
 
-  // Determine peptide mode
-  let peptideData;
+  // Receptor: PDB only. Receptor-from-sequence is not offered, because the
+  // pipeline has no structure-prediction step to fold a sequence with — the
+  // server rejects such a job outright.
+  const receptor = await resolveStructureInput({
+    fileEl: $("receptorFile"),
+    textEl: $("receptorPdb"),
+    label: "Receptor",
+  });
+  notes.push(`Receptor: ${receptor.info.filename} (${receptor.info.atom_records} atoms)`);
+
+  // Peptide: either a sequence, which the server builds into an extended
+  // conformer with PyRosetta, or an uploaded PDB.
+  let peptide;
   if (!$("peptide-seq-input").hidden) {
-    const seq = $("peptideSeq").value.trim();
+    const seq = $("peptideSeq").value.trim().toUpperCase().replace(/\s+/g, "");
     if (!seq) throw new Error("請輸入 Peptide 序列");
-    peptideData = {
-      source: "sequence",
-      sequence: seq,
-    };
+
+    const invalid = [...new Set([...seq].filter((c) => !STANDARD_AA.includes(c)))];
+    if (invalid.length) {
+      throw new Error(
+        `Peptide 序列含非標準殘基代碼：${invalid.join("")}` +
+          `（僅接受 20 種標準胺基酸 ${STANDARD_AA}）`
+      );
+    }
+    if (seq.length > 100) {
+      throw new Error(`Peptide 序列 ${seq.length} 個殘基，超過上限 100；請改用 PDB 上傳`);
+    }
+
+    peptide = { spec: { source: "sequence", sequence: seq } };
+    notes.push(`Peptide: ${seq} (${seq.length} 殘基，伺服器端建延伸構型)`);
   } else if (!$("peptide-pdb-input").hidden) {
-    const pdbContent = $("peptidePdb").value.trim();
-    if (!pdbContent) throw new Error("請貼上 Peptide PDB");
-    peptideData = {
-      source: "pdb",
-      path: "peptide.pdb",
-    };
+    peptide = await resolveStructureInput({
+      fileEl: $("peptideFile"),
+      textEl: $("peptidePdb"),
+      label: "Peptide",
+    });
+    notes.push(`Peptide: ${peptide.info.filename} (${peptide.info.atom_records} atoms)`);
   } else {
     throw new Error("請選擇 Peptide 輸入模式");
   }
 
-  // Build spec
   const spec = {
     receptor: {
-      ...receptorData,
-      chain: $("receptorChain").value || "A",
+      ...receptor.spec,
+      chain: $("receptorChain").value.trim() || "A",
     },
     peptide: {
-      ...peptideData,
-      chain: $("peptideChain").value || "B",
+      ...peptide.spec,
+      chain: $("peptideChain").value.trim() || "B",
     },
     docking: {
-      swarms: parseInt($("swarms").value) || 10,
-      glowworms: parseInt($("glowworms").value) || 5,
-      steps: parseInt($("steps").value) || 100,
+      swarms: intField("swarms", 10),
+      glowworms: intField("glowworms", 5),
+      steps: intField("steps", 100),
+    },
+    filtering: {
+      retain_poses: intField("retainPoses", 10),
+    },
+    refinement: {
+      decoys_per_pose: intField("decoysPerPose", 1),
     },
     output: {
-      top_complexes: parseInt($("topComplexes").value) || 9,
+      top_complexes: intField("topComplexes", 9),
     },
   };
 
-  // Add optional constraint
   const constraint = $("bindingSite").value.trim();
   if (constraint) {
-    spec.binding_site_residues = [constraint];
+    spec.binding_site_residues = parseBindingSite(constraint);
+    notes.push(`結合位點: ${spec.binding_site_residues.length} 個殘基`);
   }
 
+  lastSubmitNotes = notes;
   return spec;
 }
 
