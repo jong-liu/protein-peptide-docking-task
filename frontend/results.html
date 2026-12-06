@@ -235,11 +235,11 @@
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
     function apiBase() {
-      return LS.get("kif2c_api_base", "http://localhost:5000");
+      return LS.get("ppdock_api_base", "http://localhost:5000");
     }
 
     function token() {
-      return LS.get("kif2c_token");
+      return LS.get("ppdock_token");
     }
 
     async function api(path) {
