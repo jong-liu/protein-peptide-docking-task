@@ -6,6 +6,7 @@ on:
     paths:
       - "src/**"
       - "tests/**"
+      - "backend/**"
       - "pyproject.toml"
       - ".github/workflows/ci.yml"
   pull_request:
