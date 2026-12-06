@@ -218,12 +218,13 @@ function enterApp() {
     doLogout();
   });
 
-  // Show admin tab if admin
+  // Show admin tab button if admin (the section id is adminTab; the button is
+  // adminTabBtn -- they must not share an id or getElementById is ambiguous).
   if (isAdmin) {
-    show($("adminTab"));
+    show($("adminTabBtn"));
     loadAdminPanel();
   } else {
-    hide($("adminTab"));
+    hide($("adminTabBtn"));
   }
 
   // Setup tab switching
@@ -235,30 +236,29 @@ function enterApp() {
 
 // ── Tabs ───────────────────────────────────────────
 function setupTabs() {
-  $qa(".tab").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const tabName = btn.dataset.tab;
-      
-      // Remove active from all
-      $qa(".tab").forEach((b) => b.classList.remove("active"));
-      $qa(".tab-content").forEach((c) => c.classList.remove("active"));
-
-      // Add active to clicked
-      btn.classList.add("active");
-      const content = $(`${tabName}Tab`);
-      if (content) {
-        content.classList.add("active");
-      }
-
-      if (tabName === "jobs") {
-        refreshJobs();
-      }
+  // Toggle BOTH the `.active` class and the `hidden` attribute on each content
+  // section. The global `[hidden] { display: none !important }` rule (needed so
+  // the login overlay can be hidden) otherwise beats `.tab-content.active`, so
+  // a tab that kept its `hidden` attribute would never show — which is why the
+  // Job History and Admin panels came up blank.
+  const activate = (tabName) => {
+    $qa(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
+    $qa(".tab-content").forEach((c) => {
+      const on = c.id === `${tabName}Tab`;
+      c.classList.toggle("active", on);
+      c.hidden = !on;
     });
+    if (tabName === "jobs") {
+      refreshJobs();
+    }
+  };
+
+  $qa(".tab").forEach((btn) => {
+    btn.addEventListener("click", () => activate(btn.dataset.tab));
   });
 
-  // Set first tab active
-  $(".tab")?.classList.add("active");
-  $(".tab-content")?.classList.add("active");
+  // Default to the Submit tab.
+  activate("submit");
 }
 
 // ── Job Submission ────────────────────────────────────
