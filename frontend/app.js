@@ -199,10 +199,11 @@ function enterApp() {
   const role = userRole();
   const isAdmin = role === "admin";
 
-  // Set user badge
+  // Set user badge: subtle pill (avatar + name) + separate sign-out link
   setHtml(
     $("userBadge"),
-    `👤 ${user}${isAdmin ? " <b>[管理員]</b>" : ""} · <a href="#" id="logoutLink">登出</a>`
+    `<span class="user-pill">👤 ${user}${isAdmin ? " <b>[管理員]</b>" : ""}</span>` +
+      `<a href="#" id="logoutLink" class="signout-link">登出</a>`
   );
 
   $("logoutLink").addEventListener("click", (e) => {

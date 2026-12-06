@@ -207,9 +207,9 @@ header .container {
   z-index: 1;
 }
 
-/* top bar: title takes the width it needs (one line), badge pinned top-right */
+/* top bar: title takes the width it needs (one line), user area centred right */
 header .row {
-  align-items: flex-start;
+  align-items: center;
   flex-wrap: nowrap;
 }
 header .row > div:first-child {
@@ -486,24 +486,37 @@ footer p {
 }
 
 /* ── User badge: white pill on the gradient ── */
+/* user area: subtle pill (avatar + name) + separate sign-out link, inline */
 #userBadge {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--stroke);
-  background: #fff;
-  border: 2.5px solid var(--stroke);
-  border-radius: 999px;
-  padding: 6px 14px;
-  box-shadow: 3px 3px 0 rgba(23, 24, 58, 0.4);
+  display: flex;
+  align-items: center;
+  gap: 12px;
   white-space: nowrap;
 }
 
-#userBadge a {
-  color: var(--primary);
+.user-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1.5px solid rgba(255, 255, 255, 0.4);
+  border-radius: 999px;
+  padding: 6px 14px;
 }
 
-#userBadge a:hover {
-  color: var(--primary-dark);
+.signout-link {
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.92);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.signout-link:hover {
+  color: #fff;
 }
 
 /* ── Admin panel ── */
@@ -620,6 +633,7 @@ footer p {
   header { padding: 34px 0 30px; }
   header h1 { font-size: 22px; white-space: normal; }
   header::after { display: none; }
+  header .row { align-items: flex-start; }
 
   .container { padding: 0 14px; }
 
