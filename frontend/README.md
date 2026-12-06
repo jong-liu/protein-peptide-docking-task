@@ -19,6 +19,12 @@ cd frontend && python3 -m http.server 8778 --bind 127.0.0.1
 要同步修改，否則瀏覽器會擋下所有 API 請求（curl 不受影響，因為 CORS 只由瀏覽器
 強制）。本機 8777 常被另一個專案（kif2c-binding-platform）占用，所以預設用 8778。
 
+> ⚠️ 後端網址**已寫死**在 `app.js` 的 `DEFAULT_API_BASE`（`https://ppdock.biobug.ai`），
+> 登入頁不再有「API Base」欄位。所以上面本機靜態頁預設會連**線上**後端，不是
+> 本機 :5000。要對本機後端測試，暫時改 `DEFAULT_API_BASE` 為 `http://localhost:5000`
+> （勿 commit）。部署與固定網址細節見 [`DEPLOY.md`](DEPLOY.md) 與
+> [`../DEPLOY_NAMED_TUNNEL.md`](../DEPLOY_NAMED_TUNNEL.md)。
+
 ## 輸入方式
 
 | 欄位 | 支援 | 說明 |
@@ -33,6 +39,11 @@ Receptor 不支援序列輸入：pipeline 沒有結構預測步驟，無從把�
 
 結合位點**不接受** `A:Y45` 這種帶殘基字母的寫法；殘基名由 pipeline 自結構查出。
 前端會把範圍展開成逐一殘基再送出。
+
+**Chain 自動偵測（上傳 PDB 時）**：chain 欄位的語意是「上傳檔裡哪條鏈是 receptor/
+peptide」，必須真的存在於檔案，否則後端 `has_chain` 會拒收。前端在送出前會讀取上傳
+PDB 的實際鏈：指定鏈存在就用；不存在但檔案只有一條鏈就自動改用該鏈並提示；多鏈
+歧義則直接在前端報「可用的鏈：…」。序列模式不受影響（chain 是要建的目標鏈，預設 B）。
 
 ## 結構如何到伺服器
 
@@ -55,7 +66,7 @@ job 契約（`receptor.path`）指的是**伺服器端路徑**，而瀏覽器只
 - **Refinement decoy 數**：預設 1，Rosetta 建議至少 200（每個約 3 CPU-分鐘）。
   低於 200 時 manifest 會帶「取樣不足」警告，該結果不應用於科學結論。
 - **指定結合位點時 Swarms 欄位會被忽略**：LightDock 改以每個受限殘基配置 swarm。
-- **最終報告分數仍為 0.0**：引擎分數尚未接進 `report/ranked_poses.csv`，
-  真實分數在 `flexpeptide/refinement_scores.json` 與 manifest 內。
-- `app.js.production` 是舊的部署變體，index.html 並未載入它；修改時以 `app.js`
-  為準。
+- **最終報告分數已接真實值**：`Top9SelectionStage` 會把每個 pose join 到
+  `flexpeptide/refinement_scores.json` 的 `total_score`，`ReportStage` 透傳
+  `score`/`cluster_id`/`num_clusters` 到 `report/ranked_poses.csv`；無分數寫空白
+  而非假 0.0。

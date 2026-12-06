@@ -1,141 +1,115 @@
-# 🧪 集成测试专用任务包
+# 🧪 Demo API 測試指南
 
-此目录包含针对集成测试的特殊任务配置。这些文件用于自动化测试前后端连接。
+用 demo 樣本對後端做端對端測試（curl + Python）。配置總覽見
+[`README_DEMO.md`](README_DEMO.md)。
 
----
-
-## 快速任务（快速完成）
-
-```json
-{
-  "job_name": "Demo Quick Docking Test",
-  "description": "Fast docking test for CI/CD pipeline",
-  "receptor": {
-    "filename": "sample-receptor.pdb",
-    "type": "pdb",
-    "chain": "A"
-  },
-  "peptide": {
-    "filename": "sample-peptide.pdb",
-    "type": "pdb",
-    "chain": "A"
-  },
-  "parameters": {
-    "docking_algorithm": "lightdock",
-    "number_of_runs": 10,
-    "number_of_steps": 50,
-    "glowworms_per_run": 5
-  },
-  "post_processing": {
-    "clustering_method": "rmsd",
-    "clustering_threshold": 2.5,
-    "top_poses": 3
-  }
-}
-```
+> 帳密在 `backend/.env`（`DEMO_USERNAME` / `DEMO_PASSWORD`）——下方以
+> `<demo_user>` / `<demo_pass>` 代稱，勿把真實密碼寫進文件或 commit。
 
 ---
 
-## API 请求示例
+## 任務配置
 
-### 使用 curl
+直接用 repo 內的真實 spec 檔（皆符合 `JobRequest` schema）：
+
+| 檔案 | 用途 |
+|------|------|
+| `demo/demo-job-task-quick.json` | 最快，CI / 冒煙（swarms=5, steps=20, top=3） |
+| `demo/demo-job-task.json` | 標準 |
+| `demo/demo-job-task-high-accuracy.json` | 高精度 |
+| `demo/demo-job-task-flexible.json` | 柔性肽 |
+
+欄位對照見 [`README_DEMO.md`](README_DEMO.md#-任務配置對照)。
+
+---
+
+## 使用 curl
 
 ```bash
-# 1. 登录获取 token
+# 1. 登入取 token
 TOKEN=$(curl -s -X POST http://localhost:5000/api/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"demo","password":"demo"}' | \
-  grep -o '"token":"[^"]*' | cut -d'"' -f4)
+  -d '{"username":"<demo_user>","password":"<demo_pass>"}' \
+  | python3 -c "import sys,json;print(json.load(sys.stdin)['token'])")
 
-# 2. 提交任务
+# 2. 送出任務（用真實 spec 檔）
 JOB_ID=$(curl -s -X POST http://localhost:5000/api/jobs \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
-  -d @demo/demo-job-task.json | \
-  grep -o '"job_id":"[^"]*' | cut -d'"' -f4)
+  -d @demo/demo-job-task-quick.json \
+  | python3 -c "import sys,json;print(json.load(sys.stdin)['job_id'])")
 
-# 3. 查询任务状态
+# 3. 查狀態
 curl -s http://localhost:5000/api/jobs/$JOB_ID \
   -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
 
-# 4. 获取结果
+# 4. 取結果（完成後）
 curl -s http://localhost:5000/api/results/$JOB_ID \
   -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
 ```
 
-### 使用 Python
+`/api/results/<id>` 回傳 `{job_id, status, manifest, files, download_url}`：
+`manifest` 是完整 run manifest，`files` 是可下載的產物清單，
+單檔以 `GET /api/download/<id>/<file>` 下載。
+
+---
+
+## 使用 Python
 
 ```python
-import requests
-import json
+import json, time, requests
 
-# API 基地址
 BASE_URL = "http://localhost:5000"
+CREDS = {"username": "<demo_user>", "password": "<demo_pass>"}
 
-# 1. 登录
-response = requests.post(f"{BASE_URL}/api/login", json={
-    "username": "demo",
-    "password": "demo"
-})
-token = response.json()["token"]
+# 1. 登入
+token = requests.post(f"{BASE_URL}/api/login", json=CREDS).json()["token"]
 headers = {"Authorization": f"Bearer {token}"}
 
-# 2. 加载任务配置
-with open("demo/demo-job-task.json") as f:
+# 2. 載入真實 spec 並送出
+with open("demo/demo-job-task-quick.json") as f:
     job_config = json.load(f)
-
-# 3. 提交任务
-response = requests.post(f"{BASE_URL}/api/jobs", 
-    json=job_config, 
-    headers=headers
-)
-job_id = response.json()["job_id"]
+job_id = requests.post(f"{BASE_URL}/api/jobs", json=job_config, headers=headers).json()["job_id"]
 print(f"✅ Job submitted: {job_id}")
 
-# 4. 轮询任务状态
-import time
-for i in range(60):  # 最多等待 60 秒
-    response = requests.get(f"{BASE_URL}/api/jobs/{job_id}", 
-        headers=headers
-    )
-    status = response.json()["status"]
-    print(f"Status: {status}")
-    
-    if status == "completed":
-        # 5. 获取结果
-        response = requests.get(f"{BASE_URL}/api/results/{job_id}", 
-            headers=headers
-        )
-        results = response.json()
-        print(f"✅ Results: {results['top_poses']} poses generated")
+# 3. 輪詢
+for _ in range(120):
+    status = requests.get(f"{BASE_URL}/api/jobs/{job_id}", headers=headers).json()["status"]
+    print("status:", status)
+    if status in ("completed", "failed"):
         break
-    
-    time.sleep(1)
+    time.sleep(2)
+
+# 4. 結果
+if status == "completed":
+    results = requests.get(f"{BASE_URL}/api/results/{job_id}", headers=headers).json()
+    print(f"✅ {len(results['files'])} result files")
+    print("manifest status:", results["manifest"]["status"])
 ```
 
 ---
 
-## 验证检查清单
+## 驗證檢查清單
 
 ```bash
-# 1️⃣ 检查后端 API
-curl http://localhost:5000/api/health
+# 1️⃣ 後端健康
+curl -s http://localhost:5000/api/health        # {"status":"ok","version":"1.0.0"}
 
-# 2️⃣ 检查登录
-curl -X POST http://localhost:5000/api/login \
+# 2️⃣ 登入（帳密見 backend/.env）
+curl -s -X POST http://localhost:5000/api/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"demo","password":"demo"}'
+  -d '{"username":"<demo_user>","password":"<demo_pass>"}'
 
-# 3️⃣ 检查 PDB 文件
-wc -l demo/sample-*.pdb
+# 3️⃣ demo 資料（含真實 schema 驗證）
+.venv/bin/python scripts/validate-demo-data.py
 
-# 4️⃣ 检查 JSON 配置
-python3 -m json.tool demo/demo-job-task.json
-
-# 5️⃣ 检查前端
-curl -s https://jong-liu.github.io/protein-peptide-docking-task/ | grep -c "job"
+# 4️⃣ 線上固定網址（經 Cloudflare + 隧道）
+curl -s https://ppdock.biobug.ai/api/health
 ```
 
 ---
 
-**状态**: ✅ 准备好用于测试
+## 相關文件
+- [`README_DEMO.md`](README_DEMO.md) — demo 總覽與配置對照
+- [`DEMO_DATA_USAGE.md`](DEMO_DATA_USAGE.md) — 檢視 / 修改 / 驗證
+- [`../DEPLOY_NAMED_TUNNEL.md`](../DEPLOY_NAMED_TUNNEL.md) — 固定網址部署
