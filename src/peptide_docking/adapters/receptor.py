@@ -15,6 +15,9 @@ except ImportError:
 
 try:
     from pdbfixer import PDBFixer
+    # PDBFixer builds OpenMM Topology/positions, so the matching writer is
+    # OpenMM's PDBFile — not Biopython's (Bio.PDB has no PDBFile).
+    from openmm.app import PDBFile as OpenMMPDBFile
     HAS_PDBFIXER = True
 except ImportError:
     HAS_PDBFIXER = False
@@ -113,12 +116,16 @@ class ReceptorStructure:
             fixer.findNonstandardResidues()
             fixer.replaceNonstandardResidues()
             fixer.removeHeterogens(keepWater=False)
+            # findMissingAtoms() must run before addMissingAtoms(): it populates
+            # fixer.missingAtoms, which addMissingAtoms() consumes. Omitting it
+            # raises "'PDBFixer' object has no attribute 'missingAtoms'".
+            fixer.findMissingAtoms()
             fixer.addMissingAtoms()
             fixer.addMissingHydrogens(7.0)
 
-            # Write output
+            # Write output (OpenMM topology/positions → OpenMM PDB writer)
             with open(output_path, "w") as f:
-                PDB.PDBFile.writeFile(fixer.topology, fixer.positions, f)
+                OpenMMPDBFile.writeFile(fixer.topology, fixer.positions, f)
 
         except Exception as e:
             raise ReceptorPreparationError(f"PDBFixer normalization failed: {e}")

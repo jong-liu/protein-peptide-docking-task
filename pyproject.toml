@@ -51,6 +51,15 @@ rosetta = [
 mdanalysis = [
     "mdanalysis>=2.6",
 ]
+# Receptor preparation: PDBFixer (+ its OpenMM dependency) rebuilds missing
+# atoms/residues and strips heteroatoms/waters in the receptor-prep stage.
+# Optional — the pipeline degrades to a verbatim copy without it, but any
+# structure carrying ions/ligands/waters then relies on strip_for_dfire to
+# avoid a DFIRE abort. Install with:  uv pip install -e ".[prep]"
+prep = [
+    "pdbfixer>=1.9",
+    "openmm>=8.0",
+]
 
 [project.scripts]
 peptide-dock = "peptide_docking.cli:main"
