@@ -327,18 +327,67 @@ async function uploadStructure(blob, filename) {
 async function resolveStructureInput({ fileEl, textEl, label }) {
   const file = fileEl?.files?.[0];
   if (file) {
+    const text = await file.text();
     const info = await uploadStructure(file, file.name);
-    return { spec: { source: "pdb", path: info.path }, info };
+    return { spec: { source: "pdb", path: info.path }, info, chains: detectChains(text) };
   }
 
   const pasted = textEl?.value.trim();
   if (pasted) {
     const blob = new Blob([pasted], { type: "chemical/x-pdb" });
     const info = await uploadStructure(blob, `${label}.pdb`);
-    return { spec: { source: "pdb", path: info.path }, info };
+    return { spec: { source: "pdb", path: info.path }, info, chains: detectChains(pasted) };
   }
 
   throw new Error(`請上傳或貼上 ${label} 的 PDB`);
+}
+
+/**
+ * Chain IDs present in a PDB, read from column 22 of ATOM/HETATM records.
+ * Returns [] when none carry a chain ID (e.g. a legacy single-chain file).
+ */
+function detectChains(pdbText) {
+  const chains = new Set();
+  for (const line of pdbText.split(/\r?\n/)) {
+    if (line.startsWith("ATOM") || line.startsWith("HETATM")) {
+      const c = line.charAt(21).trim();
+      if (c) chains.add(c);
+    }
+  }
+  return [...chains];
+}
+
+/**
+ * Decide which chain in an uploaded PDB is the receptor/peptide.
+ *
+ * The chain field says "which chain in my file is this molecule" — it must name
+ * a chain that actually exists, or the server rejects the job (has_chain fails).
+ * The form ships fixed defaults (receptor "A", peptide "B"), so a file whose
+ * chain differs — e.g. demo/sample-peptide.pdb is chain A, not B — would fail
+ * server-side with an opaque error. Prefer the user's choice when it matches;
+ * otherwise fall back to the sole chain when there is exactly one, and fail with
+ * the real options when the choice is ambiguous.
+ */
+function resolveUploadedChain({ userValue, fallback, chains, label }) {
+  const wanted = (userValue || "").trim();
+
+  // Can't verify (no chain IDs in the file): keep the user's value / fallback.
+  if (!chains.length) return { chain: wanted || fallback, note: null };
+
+  if (wanted && chains.includes(wanted)) return { chain: wanted, note: null };
+
+  if (chains.length === 1) {
+    const only = chains[0];
+    const note =
+      wanted && wanted !== only
+        ? `${label}：指定鏈 ${wanted} 不在上傳的 PDB 中，改用檔案中唯一的鏈 ${only}`
+        : null;
+    return { chain: only, note };
+  }
+
+  throw new Error(
+    `${label} 指定的鏈 ${wanted || "(未填)"} 不在上傳的 PDB 中。可用的鏈：${chains.join(", ")}`
+  );
 }
 
 /**
@@ -438,6 +487,7 @@ async function buildJobSpec() {
   // Peptide: either a sequence, which the server builds into an extended
   // conformer with PyRosetta, or an uploaded PDB.
   let peptide;
+  let peptideChain;
   if (!$("peptide-seq-input").hidden) {
     const seq = $("peptideSeq").value.trim().toUpperCase().replace(/\s+/g, "");
     if (!seq) throw new Error("請輸入 Peptide 序列");
@@ -454,26 +504,46 @@ async function buildJobSpec() {
     }
 
     peptide = { spec: { source: "sequence", sequence: seq } };
-    notes.push(`Peptide: ${seq} (${seq.length} 殘基，伺服器端建延伸構型)`);
+    // Sequence mode: the server builds the peptide on this chain, so the field
+    // value (default "B") is a target, not something that must already exist.
+    peptideChain = $("peptideChain").value.trim() || "B";
+    notes.push(`Peptide: ${seq} (${seq.length} 殘基，伺服器端建延伸構型，鏈 ${peptideChain})`);
   } else if (!$("peptide-pdb-input").hidden) {
     peptide = await resolveStructureInput({
       fileEl: $("peptideFile"),
       textEl: $("peptidePdb"),
       label: "Peptide",
     });
-    notes.push(`Peptide: ${peptide.info.filename} (${peptide.info.atom_records} atoms)`);
+    const resolved = resolveUploadedChain({
+      userValue: $("peptideChain").value,
+      fallback: "B",
+      chains: peptide.chains,
+      label: "Peptide",
+    });
+    peptideChain = resolved.chain;
+    if (resolved.note) notes.push(`⚠️ ${resolved.note}`);
+    notes.push(`Peptide: ${peptide.info.filename} (${peptide.info.atom_records} atoms，鏈 ${peptideChain})`);
   } else {
     throw new Error("請選擇 Peptide 輸入模式");
   }
 
+  // Receptor is always an uploaded PDB — resolve its chain the same way.
+  const receptorChainResolved = resolveUploadedChain({
+    userValue: $("receptorChain").value,
+    fallback: "A",
+    chains: receptor.chains,
+    label: "Receptor",
+  });
+  if (receptorChainResolved.note) notes.push(`⚠️ ${receptorChainResolved.note}`);
+
   const spec = {
     receptor: {
       ...receptor.spec,
-      chain: $("receptorChain").value.trim() || "A",
+      chain: receptorChainResolved.chain,
     },
     peptide: {
       ...peptide.spec,
-      chain: $("peptideChain").value.trim() || "B",
+      chain: peptideChain,
     },
     docking: {
       swarms: intField("swarms", 10),
