@@ -81,17 +81,26 @@ log_level = "INFO"
 [tool.ruff]
 line-length = 120
 target-version = "py311"
+
+[tool.ruff.lint]
 select = [
     "E",    # pycodestyle errors
     "W",    # pycodestyle warnings
     "F",    # pyflakes
     "I",    # isort
-    "C",    # flake8-comprehensions
+    "C",    # flake8-comprehensions + mccabe
     "B",    # flake8-bugbear
 ]
 ignore = [
     "E501",  # line-too-long (handled by black)
 ]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests import shared pytest fixtures (api_client, user_token, …) from
+# test_api_integration and then take them as function parameters. Ruff reads
+# each parameter as redefining the imported name (F811); that is the standard
+# pytest fixture-reuse pattern, not a real redefinition.
+"tests/**" = ["F811"]
 
 [tool.black]
 line-length = 120

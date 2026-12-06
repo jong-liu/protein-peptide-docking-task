@@ -78,9 +78,6 @@ class TestLightDockRunner:
         """Fail if docking config invalid (Pydantic validation)."""
         from pydantic import ValidationError
 
-        receptor_path = Path(__file__).parent / "fixtures" / "test_receptor.pdb"
-        peptide_path = Path(__file__).parent / "fixtures" / "test_peptide.pdb"
-
         # Pydantic validates config at schema level
         with pytest.raises(ValidationError, match="Input should be greater"):
             DockingConfig(swarms=0, glowworms=20, steps=50)  # Invalid: swarms=0
@@ -159,9 +156,7 @@ class TestPeptidePrepStage:
 class TestLightDockStage:
     """Tests for LightDockStage in DAG."""
 
-    def test_stage_validate_missing_prepared_pdb(
-        self, sample_job_spec, tmp_path
-    ):
+    def test_stage_validate_missing_prepared_pdb(self, sample_job_spec, tmp_path):
         """Validation fails if prepared PDBs don't exist."""
         pdb_path = Path(__file__).parent / "fixtures" / "test_receptor.pdb"
         job_spec_dict = sample_job_spec.copy()
@@ -198,6 +193,7 @@ class TestLightDockStage:
         output_dir = tmp_path / "output"
         output_dir.mkdir(parents=True)
         import shutil
+
         shutil.copy(receptor_pdb, output_dir / "receptor_prepared.pdb")
         shutil.copy(peptide_pdb, output_dir / "peptide_prepared.pdb")
 

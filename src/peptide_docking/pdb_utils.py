@@ -72,13 +72,7 @@ def _set_chain_and_serial(line: str, chain_id: str, serial: int) -> str:
     # Pad short lines so the fixed-column edits below cannot silently truncate
     # a record that was written without trailing element/charge columns.
     padded = line.rstrip("\n").ljust(80)
-    return (
-        padded[:6]
-        + f"{serial:>5}"
-        + padded[11:_CHAIN_ID]
-        + chain_id
-        + padded[_CHAIN_ID + 1 :]
-    ).rstrip() + "\n"
+    return (padded[:6] + f"{serial:>5}" + padded[11:_CHAIN_ID] + chain_id + padded[_CHAIN_ID + 1 :]).rstrip() + "\n"
 
 
 def find_concatenation_boundary(lines: list[str]) -> Optional[int]:
@@ -106,13 +100,7 @@ def _ter_record(serial: int, previous_atom: str) -> str:
     """Build a TER record that closes the chain ``previous_atom`` belongs to."""
     padded = previous_atom.rstrip("\n").ljust(80)
     return (
-        "TER   "
-        + f"{serial:>5}"
-        + " " * 6
-        + padded[17:20]
-        + " "
-        + padded[_CHAIN_ID]
-        + padded[_RES_SEQ]
+        "TER   " + f"{serial:>5}" + " " * 6 + padded[17:20] + " " + padded[_CHAIN_ID] + padded[_RES_SEQ]
     ).rstrip() + "\n"
 
 
@@ -205,8 +193,26 @@ _ELEMENT = slice(76, 78)
 # ions, ligands, nucleotides and water (HETATM residues) abort the whole run.
 _STANDARD_AA_3 = frozenset(
     {
-        "ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY", "HIS", "ILE",
-        "LEU", "LYS", "MET", "PHE", "PRO", "SER", "THR", "TRP", "TYR", "VAL",
+        "ALA",
+        "ARG",
+        "ASN",
+        "ASP",
+        "CYS",
+        "GLN",
+        "GLU",
+        "GLY",
+        "HIS",
+        "ILE",
+        "LEU",
+        "LYS",
+        "MET",
+        "PHE",
+        "PRO",
+        "SER",
+        "THR",
+        "TRP",
+        "TYR",
+        "VAL",
     }
 )
 
@@ -317,9 +323,7 @@ def strip_for_dfire(
 
 def count_atoms(pdb_file: Union[str, Path]) -> int:
     """Count ATOM/HETATM records in a PDB file."""
-    return sum(
-        1 for line in Path(pdb_file).read_text().splitlines() if _is_coord_record(line)
-    )
+    return sum(1 for line in Path(pdb_file).read_text().splitlines() if _is_coord_record(line))
 
 
 def chain_ids(pdb_file: Union[str, Path]) -> list[str]:

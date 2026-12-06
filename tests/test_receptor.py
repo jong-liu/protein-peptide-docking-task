@@ -89,9 +89,7 @@ class TestPrepareReceptor:
         with tempfile.TemporaryDirectory() as tmpdir:
             output_path = Path(tmpdir) / "receptor_prepared.pdb"
 
-            with pytest.raises(
-                ReceptorPreparationError, match="Chain Z not found"
-            ):
+            with pytest.raises(ReceptorPreparationError, match="Chain Z not found"):
                 prepare_receptor(
                     pdb_path=pdb_path,
                     output_path=output_path,

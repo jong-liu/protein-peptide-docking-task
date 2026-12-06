@@ -52,15 +52,11 @@ def cmd_validate(args: argparse.Namespace) -> int:
     try:
         job = JobRequest(**spec_dict)
         logger.info(f"✓ Job spec valid: {job.job_id}")
-        logger.info(
-            f"  Receptor: chain={job.receptor.chain}, source={job.receptor.source}"
-        )
+        logger.info(f"  Receptor: chain={job.receptor.chain}, source={job.receptor.source}")
         peptide_len = len(job.peptide.sequence) if job.peptide.sequence else 0
         logger.info(f"  Peptide: chain={job.peptide.chain}, length={peptide_len}")
         if job.binding_site_residues:
-            logger.info(
-                f"  Binding site: {len(job.binding_site_residues)} residues"
-            )
+            logger.info(f"  Binding site: {len(job.binding_site_residues)} residues")
         return 0
     except Exception as e:
         logger.error(f"Invalid job spec: {e}")
@@ -84,9 +80,7 @@ def cmd_dryrun(args: argparse.Namespace) -> int:
         return 1
 
     # Create manifest
-    input_hash = hashlib.sha256(
-        json.dumps(spec_dict, sort_keys=True).encode()
-    ).hexdigest()
+    input_hash = hashlib.sha256(json.dumps(spec_dict, sort_keys=True).encode()).hexdigest()
     try:
         git_commit = subprocess.check_output(
             ["git", "rev-parse", "HEAD"],
@@ -197,7 +191,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         manifest_path = output_dir / "manifest.json"
         manifest.output_directory = str(output_dir)
         manifest.save(manifest_path)
-        logger.info(f"\n✓ Pipeline completed successfully")
+        logger.info("\n✓ Pipeline completed successfully")
         logger.info(f"Manifest saved: {manifest_path}")
         return 0
 
@@ -218,7 +212,7 @@ def main() -> int:
         prog="peptide-dock",
         description="Automated protein-peptide docking with LightDock + FlexPepDock",
     )
-    
+
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument(
         "--log-level",
@@ -226,29 +220,29 @@ def main() -> int:
         default="INFO",
         help="Logging level (default: INFO)",
     )
-    
+
     subparsers = parser.add_subparsers(dest="command", help="Subcommand to run")
     subparsers.required = True
-    
+
     # validate subcommand
     parser_validate = subparsers.add_parser("validate", help="Validate job specification")
     parser_validate.add_argument("--spec", type=str, required=True, help="Path to job spec JSON")
     parser_validate.set_defaults(func=cmd_validate)
-    
+
     # dry-run subcommand
     parser_dryrun = subparsers.add_parser("dry-run", help="Preview pipeline DAG")
     parser_dryrun.add_argument("--spec", type=str, required=True, help="Path to job spec JSON")
     parser_dryrun.set_defaults(func=cmd_dryrun)
-    
+
     # run subcommand (Phase 1+)
     parser_run = subparsers.add_parser("run", help="Execute full docking pipeline")
     parser_run.add_argument("--spec", type=str, required=True, help="Path to job spec JSON")
     parser_run.add_argument("--out", type=str, required=True, help="Output directory")
     parser_run.set_defaults(func=cmd_run)
-    
+
     args = parser.parse_args()
     setup_logging(args.log_level)
-    
+
     func: Callable[[argparse.Namespace], int] = args.func
     return func(args)
 

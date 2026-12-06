@@ -65,11 +65,7 @@ def test_normalize_renumbers_serials_continuously(complex_pdb, tmp_path):
     out = tmp_path / "norm.pdb"
     normalize_complex(complex_pdb, out, receptor_atom_count=3)
 
-    serials = [
-        int(line[6:11])
-        for line in out.read_text().splitlines()
-        if line.startswith("ATOM")
-    ]
+    serials = [int(line[6:11]) for line in out.read_text().splitlines() if line.startswith("ATOM")]
     # TER consumes serial 4, so the peptide continues at 5.
     assert serials == [1, 2, 3, 5, 6]
 
@@ -87,11 +83,7 @@ def test_normalize_preserves_coordinates(complex_pdb, tmp_path):
     out = tmp_path / "norm.pdb"
     normalize_complex(complex_pdb, out, receptor_atom_count=3)
 
-    coords = [
-        line[30:54]
-        for line in out.read_text().splitlines()
-        if line.startswith("ATOM")
-    ]
+    coords = [line[30:54] for line in out.read_text().splitlines() if line.startswith("ATOM")]
     assert coords[0].split() == ["-2.362", "4.101", "-0.366"]
     assert coords[3].split() == ["13.724", "-6.833", "7.331"]
 
@@ -101,11 +93,7 @@ def test_normalize_preserves_receptor_residue_numbers(complex_pdb, tmp_path):
     out = tmp_path / "norm.pdb"
     normalize_complex(complex_pdb, out, receptor_atom_count=3)
 
-    receptor = [
-        line
-        for line in out.read_text().splitlines()
-        if line.startswith("ATOM") and line[21] == "A"
-    ]
+    receptor = [line for line in out.read_text().splitlines() if line.startswith("ATOM") and line[21] == "A"]
     assert all(line[22:26].strip() == "1" for line in receptor)
     assert all(line[17:20] == "ALA" for line in receptor)
 
@@ -124,9 +112,7 @@ def test_normalize_in_place(complex_pdb):
 
 def test_normalize_custom_chain_ids(complex_pdb, tmp_path):
     out = tmp_path / "norm.pdb"
-    normalize_complex(
-        complex_pdb, out, receptor_atom_count=3, receptor_chain="R", peptide_chain="P"
-    )
+    normalize_complex(complex_pdb, out, receptor_atom_count=3, receptor_chain="R", peptide_chain="P")
     assert chain_ids(out) == ["R", "P"]
 
 
@@ -252,11 +238,7 @@ def test_strip_for_dfire_catches_numeric_prefixed_hydrogens(dfire_pdb, tmp_path)
     out = tmp_path / "stripped.pdb"
     strip_for_dfire(dfire_pdb, out)
 
-    names = [
-        line[12:16].strip()
-        for line in out.read_text().splitlines()
-        if line.startswith("ATOM")
-    ]
+    names = [line[12:16].strip() for line in out.read_text().splitlines() if line.startswith("ATOM")]
     assert "1H" not in names
     assert "2H" not in names
     assert names == ["N", "CA", "C", "O"]
@@ -266,11 +248,7 @@ def test_strip_for_dfire_renumbers_serials(dfire_pdb, tmp_path):
     out = tmp_path / "stripped.pdb"
     strip_for_dfire(dfire_pdb, out)
 
-    serials = [
-        int(line[6:11])
-        for line in out.read_text().splitlines()
-        if line.startswith("ATOM")
-    ]
+    serials = [int(line[6:11]) for line in out.read_text().splitlines() if line.startswith("ATOM")]
     assert serials == [1, 2, 3, 4]
 
 

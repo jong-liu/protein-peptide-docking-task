@@ -54,9 +54,7 @@ class ArtifactRecord:
         return sha256.hexdigest()
 
     @classmethod
-    def from_file(
-        cls, file_path: Union[str, Path], stage: str, description: str = ""
-    ) -> "ArtifactRecord":
+    def from_file(cls, file_path: Union[str, Path], stage: str, description: str = "") -> "ArtifactRecord":
         """Create artifact record from file on disk.
 
         Accepts a str as well as a Path: nearly every call site in dag.py passes
@@ -254,12 +252,8 @@ class ManifestRecord:
             StageRecord(
                 stage_name=s["stage_name"],
                 status=StageStatus(s["status"]),
-                started_at=datetime.fromisoformat(s["started_at"])
-                if s.get("started_at")
-                else None,
-                completed_at=datetime.fromisoformat(s["completed_at"])
-                if s.get("completed_at")
-                else None,
+                started_at=datetime.fromisoformat(s["started_at"]) if s.get("started_at") else None,
+                completed_at=datetime.fromisoformat(s["completed_at"]) if s.get("completed_at") else None,
                 error_message=s.get("error_message"),
                 warnings=s.get("warnings", []),
             )

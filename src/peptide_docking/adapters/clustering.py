@@ -5,15 +5,14 @@ Provides hierarchical clustering of protein-peptide poses by RMSD,
 and deterministic selection of diverse representatives.
 """
 
-import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 import numpy as np
-from scipy.spatial.distance import squareform
-from scipy.cluster.hierarchy import dendrogram, fcluster, linkage
 from Bio import PDB
+from scipy.cluster.hierarchy import fcluster, linkage
+from scipy.spatial.distance import squareform
 
 
 @dataclass
@@ -215,7 +214,7 @@ class Top9Selector:
             return []
 
         # Assign cluster IDs to pose_infos
-        for pose, cluster_id in zip(pose_infos, cluster_ids):
+        for pose, cluster_id in zip(pose_infos, cluster_ids, strict=False):
             pose.cluster_id = int(cluster_id)
 
         # Group poses by cluster
@@ -234,15 +233,13 @@ class Top9Selector:
 
         # Greedy selection
         selected = []
-        for cluster_id, poses_in_cluster in clusters_sorted:
+        for _cluster_id, poses_in_cluster in clusters_sorted:
             # Get best pose in this cluster
             best_pose = min(poses_in_cluster, key=lambda p: p.score)
 
             # Check diversity constraint
             if selected:
-                min_rmsd_to_selected = min(
-                    rmsd_matrix[best_pose.pose_id, s.pose_id] for s in selected
-                )
+                min_rmsd_to_selected = min(rmsd_matrix[best_pose.pose_id, s.pose_id] for s in selected)
                 if min_rmsd_to_selected < diversity_floor_angstrom:
                     # Skip this pose (not diverse enough)
                     continue
@@ -288,7 +285,7 @@ def run_clustering_pipeline(
     # Create PoseInfo objects
     pose_infos = [
         PoseInfo(pose_id=i, pdb_path=path, score=score)
-        for i, (path, score) in enumerate(zip(pose_pdb_files, pose_scores))
+        for i, (path, score) in enumerate(zip(pose_pdb_files, pose_scores, strict=False))
     ]
 
     # Compute RMSD

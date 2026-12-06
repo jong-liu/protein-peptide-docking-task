@@ -44,6 +44,7 @@ from peptide_docking.schema import DockingConfig
 
 class LightDockError(Exception):
     """Base exception for LightDock errors."""
+
     pass
 
 
@@ -239,11 +240,9 @@ class LightDockRunner:
                 timeout=timeout,
             )
         except subprocess.TimeoutExpired:
-            raise LightDockError(f"LightDock {what} timed out after {timeout}s")
+            raise LightDockError(f"LightDock {what} timed out after {timeout}s") from None
         except FileNotFoundError:
-            raise LightDockError(
-                f"LightDock script not found: {cmd[0]}. Check LIGHTDOCK_PATH."
-            )
+            raise LightDockError(f"LightDock script not found: {cmd[0]}. Check LIGHTDOCK_PATH.") from None
 
         if result.returncode != 0:
             detail = (result.stderr or result.stdout or "").strip()
@@ -312,9 +311,7 @@ class LightDockRunner:
             # 30x compute blow-up. Scale -spr so the total tracks the configured
             # budget instead.
             num_restraints = sum(
-                1
-                for line in restraints_file.read_text().splitlines()
-                if line.strip().startswith(("R ", "L "))
+                1 for line in restraints_file.read_text().splitlines() if line.strip().startswith(("R ", "L "))
             )
             if num_restraints:
                 # Floor of 2: with one swarm per restraint the surface-point
@@ -323,9 +320,7 @@ class LightDockRunner:
                 # resulting total can still exceed config.swarms when there are
                 # few restrained residues; analyze() reports the count that was
                 # actually run as "num_swarms".
-                per_restraint = max(
-                    2, -(-self.config.swarms // num_restraints)  # ceil division
-                )
+                per_restraint = max(2, -(-self.config.swarms // num_restraints))  # ceil division
                 args += ["-spr", str(per_restraint)]
 
         self._exec(SETUP_SCRIPT, args, self.working_dir, timeout=600, what="setup")
@@ -361,11 +356,7 @@ class LightDockRunner:
 
     def _swarm_dirs(self) -> list[Path]:
         """Swarm directories, ordered by swarm index."""
-        dirs = [
-            d
-            for d in self.working_dir.glob("swarm_*")
-            if d.is_dir() and d.name.split("_")[-1].isdigit()
-        ]
+        dirs = [d for d in self.working_dir.glob("swarm_*") if d.is_dir() and d.name.split("_")[-1].isdigit()]
         return sorted(dirs, key=lambda d: int(d.name.split("_")[-1]))
 
     def analyze(self, top_n: int = 10) -> dict:
@@ -394,9 +385,7 @@ class LightDockRunner:
         for swarm_dir in swarm_dirs:
             gso_file = swarm_dir / gso_name
             if not gso_file.is_file():
-                raise LightDockError(
-                    f"LightDock output {gso_name} missing in {swarm_dir.name}"
-                )
+                raise LightDockError(f"LightDock output {gso_name} missing in {swarm_dir.name}")
 
             # Paths are relative to the swarm directory, and the originals (not
             # the lightdock_-prefixed copies) must be named here.
@@ -431,9 +420,7 @@ class LightDockRunner:
         ranking_file = self.working_dir / RANKING_FILENAME
         ranking = parse_ranking(ranking_file)
         if not ranking:
-            raise LightDockError(
-                f"LightDock ranking produced no usable poses ({RANKING_FILENAME})"
-            )
+            raise LightDockError(f"LightDock ranking produced no usable poses ({RANKING_FILENAME})")
 
         requested = max(1, min(top_n, len(ranking)))
         self._exec(
@@ -489,10 +476,7 @@ class LightDockRunner:
         # can attribute scores without re-parsing LightDock's table.
         (poses_dir / "ranking.json").write_text(
             json.dumps(
-                [
-                    {"pose": Path(p).name, "score": s, **r}
-                    for p, s, r in zip(pose_files, scores, ranking)
-                ],
+                [{"pose": Path(p).name, "score": s, **r} for p, s, r in zip(pose_files, scores, ranking, strict=False)],
                 indent=2,
             )
         )

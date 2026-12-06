@@ -7,7 +7,6 @@ lets an authenticated user have arbitrary server files parsed.
 """
 
 import os
-from pathlib import Path
 
 import pytest
 
@@ -132,9 +131,7 @@ def test_store_upload_does_not_overwrite(tmp_path):
 
 
 def test_store_upload_confines_traversing_filename(tmp_path):
-    stored = store_upload(
-        str(tmp_path), "user1", "../../../../etc/passwd", VALID_PDB.encode()
-    )
+    stored = store_upload(str(tmp_path), "user1", "../../../../etc/passwd", VALID_PDB.encode())
     assert upload_root(str(tmp_path)) in stored.parents
 
 
@@ -170,9 +167,7 @@ def roots(tmp_path, monkeypatch):
 
 
 def test_resolve_accepts_upload(roots):
-    resolved = resolve_input_path(
-        str(roots["uploads"] / "uploaded.pdb"), roots["list"], roots["repo"]
-    )
+    resolved = resolve_input_path(str(roots["uploads"] / "uploaded.pdb"), roots["list"], roots["repo"])
     assert resolved == (roots["uploads"] / "uploaded.pdb").resolve()
 
 
@@ -227,9 +222,7 @@ def test_allowed_roots_env_override(tmp_path, monkeypatch):
     custom_b = tmp_path / "shared_b"
     custom_a.mkdir()
     custom_b.mkdir()
-    monkeypatch.setenv(
-        "ALLOWED_INPUT_ROOTS", os.pathsep.join([str(custom_a), str(custom_b)])
-    )
+    monkeypatch.setenv("ALLOWED_INPUT_ROOTS", os.pathsep.join([str(custom_a), str(custom_b)]))
     result = allowed_input_roots(str(tmp_path / "data"), tmp_path / "repo")
     assert result == [custom_a.resolve(), custom_b.resolve()]
 

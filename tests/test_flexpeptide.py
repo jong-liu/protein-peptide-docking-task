@@ -2,7 +2,6 @@
 Unit tests for FlexPepDock adapter and refinement stages.
 """
 
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -11,7 +10,6 @@ from peptide_docking.adapters.flexpeptide import (
     FlexPepDockError,
     FlexPepDockRunner,
     ScoreParser,
-    run_flexpeptide_refinement,
 )
 from peptide_docking.dag import (
     ExecutionContext,

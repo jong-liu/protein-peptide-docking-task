@@ -137,16 +137,12 @@ def test_find_driver_script_exists():
 
 
 def test_check_rosetta_installed_requires_both_parts(runner, monkeypatch):
-    monkeypatch.setattr(
-        "peptide_docking.adapters.flexpeptide.find_rosetta_python", lambda: None
-    )
+    monkeypatch.setattr("peptide_docking.adapters.flexpeptide.find_rosetta_python", lambda: None)
     assert runner._check_rosetta_installed() is False
 
 
 def test_require_environment_message_names_install_command(runner, monkeypatch):
-    monkeypatch.setattr(
-        "peptide_docking.adapters.flexpeptide.find_rosetta_python", lambda: None
-    )
+    monkeypatch.setattr("peptide_docking.adapters.flexpeptide.find_rosetta_python", lambda: None)
     with pytest.raises(FlexPepDockError) as excinfo:
         runner._require_environment()
     message = str(excinfo.value)
@@ -169,9 +165,7 @@ def test_find_rosetta_python_honours_override(monkeypatch, tmp_path):
 
 def test_refinement_returns_none_when_rosetta_missing(inputs, tmp_path, monkeypatch):
     receptor, peptide = inputs
-    monkeypatch.setattr(
-        "peptide_docking.adapters.flexpeptide.find_rosetta_python", lambda: None
-    )
+    monkeypatch.setattr("peptide_docking.adapters.flexpeptide.find_rosetta_python", lambda: None)
     result = run_flexpeptide_refinement(
         input_poses=[],
         receptor_pdb=receptor,
@@ -183,13 +177,9 @@ def test_refinement_returns_none_when_rosetta_missing(inputs, tmp_path, monkeypa
     assert result is None
 
 
-def test_refinement_raises_when_rosetta_missing_and_not_skipping(
-    inputs, tmp_path, monkeypatch
-):
+def test_refinement_raises_when_rosetta_missing_and_not_skipping(inputs, tmp_path, monkeypatch):
     receptor, peptide = inputs
-    monkeypatch.setattr(
-        "peptide_docking.adapters.flexpeptide.find_rosetta_python", lambda: None
-    )
+    monkeypatch.setattr("peptide_docking.adapters.flexpeptide.find_rosetta_python", lambda: None)
     with pytest.raises(FlexPepDockError, match="PyRosetta is not available"):
         run_flexpeptide_refinement(
             input_poses=[],
@@ -204,12 +194,8 @@ def test_refinement_raises_when_rosetta_missing_and_not_skipping(
 def test_refinement_warns_about_undersampling(inputs, tmp_path, monkeypatch):
     """A 1-decoy run must say so rather than look like a full refinement."""
     receptor, peptide = inputs
-    monkeypatch.setattr(
-        FlexPepDockRunner, "_check_rosetta_installed", lambda self: True
-    )
-    monkeypatch.setattr(
-        FlexPepDockRunner, "run_refinement_pipeline", lambda self, poses: []
-    )
+    monkeypatch.setattr(FlexPepDockRunner, "_check_rosetta_installed", lambda self: True)
+    monkeypatch.setattr(FlexPepDockRunner, "run_refinement_pipeline", lambda self, poses: [])
     result = run_flexpeptide_refinement(
         input_poses=[],
         receptor_pdb=receptor,
@@ -221,16 +207,10 @@ def test_refinement_warns_about_undersampling(inputs, tmp_path, monkeypatch):
     assert any(str(RECOMMENDED_DECOYS_PER_POSE) in w for w in result["warnings"])
 
 
-def test_refinement_no_undersampling_warning_at_recommended_count(
-    inputs, tmp_path, monkeypatch
-):
+def test_refinement_no_undersampling_warning_at_recommended_count(inputs, tmp_path, monkeypatch):
     receptor, peptide = inputs
-    monkeypatch.setattr(
-        FlexPepDockRunner, "_check_rosetta_installed", lambda self: True
-    )
-    monkeypatch.setattr(
-        FlexPepDockRunner, "run_refinement_pipeline", lambda self, poses: []
-    )
+    monkeypatch.setattr(FlexPepDockRunner, "_check_rosetta_installed", lambda self: True)
+    monkeypatch.setattr(FlexPepDockRunner, "run_refinement_pipeline", lambda self, poses: [])
     result = run_flexpeptide_refinement(
         input_poses=[],
         receptor_pdb=receptor,

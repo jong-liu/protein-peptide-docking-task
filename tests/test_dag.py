@@ -353,9 +353,7 @@ class TestTopSelectionAndReport:
             )
         )
 
-    def test_selection_picks_best_per_cluster_ranked_by_score(
-        self, sample_job_spec, tmp_path
-    ):
+    def test_selection_picks_best_per_cluster_ranked_by_score(self, sample_job_spec, tmp_path):
         ctx = self._context(sample_job_spec, tmp_path, top_complexes=9)
         self._seed_upstream(ctx.output_dir)
 
@@ -387,9 +385,7 @@ class TestTopSelectionAndReport:
         assert data["num_selected"] == 1
         assert data["selected_poses"][0]["score"] == 39.0  # the single best
 
-    def test_report_carries_real_scores_and_cluster_counts(
-        self, sample_job_spec, tmp_path
-    ):
+    def test_report_carries_real_scores_and_cluster_counts(self, sample_job_spec, tmp_path):
         ctx = self._context(sample_job_spec, tmp_path, top_complexes=9)
         self._seed_upstream(ctx.output_dir)
 

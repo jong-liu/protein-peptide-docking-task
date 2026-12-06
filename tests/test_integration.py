@@ -3,13 +3,10 @@ Unit tests for Report generation and end-to-end integration.
 """
 
 import json
-import tempfile
 from pathlib import Path
 
-import pytest
-
 from peptide_docking.adapters.report import ReportGenerator
-from peptide_docking.dag import ExecutionContext, ReportStage, PipelineDAG, build_default_dag
+from peptide_docking.dag import ExecutionContext, ReportStage, build_default_dag
 from peptide_docking.manifest import ManifestRecord
 from peptide_docking.schema import JobRequest
 
@@ -74,10 +71,7 @@ class TestReportGenerator:
 
         # Copy poses
         reporter = ReportGenerator(tmp_path)
-        pose_data = [
-            {"rank": i + 1, "pdb_path": str(pose_dir / f"pose_{i}.pdb")}
-            for i in range(3)
-        ]
+        pose_data = [{"rank": i + 1, "pdb_path": str(pose_dir / f"pose_{i}.pdb")} for i in range(3)]
 
         copied_files = reporter.copy_top_poses(pose_data)
         assert len(copied_files) == 3
@@ -90,7 +84,6 @@ class TestReportStage:
 
     def test_stage_dry_run_skip(self, sample_job_spec, tmp_path):
         """Dry-run mode skips report generation."""
-        import shutil
 
         receptor_pdb = Path(__file__).parent / "fixtures" / "test_receptor.pdb"
 

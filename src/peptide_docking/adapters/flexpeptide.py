@@ -287,21 +287,16 @@ class FlexPepDockRunner:
                 timeout=timeout,
             )
         except subprocess.TimeoutExpired as exc:
-            raise FlexPepDockError(
-                f"FlexPepDock {mode} timed out after {timeout}s for {input_pdb.name}"
-            ) from exc
+            raise FlexPepDockError(f"FlexPepDock {mode} timed out after {timeout}s for {input_pdb.name}") from exc
 
         if result.returncode != 0:
             tail = (result.stderr or result.stdout or "").strip().splitlines()[-20:]
             raise FlexPepDockError(
-                f"FlexPepDock {mode} failed for {input_pdb.name} "
-                f"(exit {result.returncode}):\n" + "\n".join(tail)
+                f"FlexPepDock {mode} failed for {input_pdb.name} " f"(exit {result.returncode}):\n" + "\n".join(tail)
             )
 
         if not json_out.is_file():
-            raise FlexPepDockError(
-                f"FlexPepDock {mode} reported success but wrote no result JSON at {json_out}"
-            )
+            raise FlexPepDockError(f"FlexPepDock {mode} reported success but wrote no result JSON at {json_out}")
 
         try:
             return json.loads(json_out.read_text())
@@ -391,10 +386,7 @@ class FlexPepDockRunner:
             return results
 
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = {
-                pool.submit(self.refine_pose, pose, index): index
-                for index, pose in enumerate(poses, start=1)
-            }
+            futures = {pool.submit(self.refine_pose, pose, index): index for index, pose in enumerate(poses, start=1)}
             for future in futures:
                 results.append(future.result())
 

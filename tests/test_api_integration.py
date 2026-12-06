@@ -11,13 +11,11 @@ Run with: pytest tests/test_api_integration.py -v
 Or use: bash scripts/test-api.sh (manual HTTP tests)
 """
 
-import json
 import os
-import sys
-import uuid
-import pytest
 import tempfile
-from pathlib import Path
+import uuid
+
+import pytest
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # Fixtures
@@ -101,9 +99,10 @@ def user_token(api_client, admin_token):
             "password": "password123",
         },
     )
-    assert reg_response.status_code in (201, 409), (
-        f"unexpected register status {reg_response.status_code}: {reg_response.data!r}"
-    )
+    assert reg_response.status_code in (
+        201,
+        409,
+    ), f"unexpected register status {reg_response.status_code}: {reg_response.data!r}"
 
     # Approve user (as admin)
     headers = {"Authorization": f"Bearer {admin_token}"}
@@ -112,7 +111,7 @@ def user_token(api_client, admin_token):
         headers=headers,
     )
     assert approve_response.status_code == 200
-    
+
     # Login
     login_response = api_client.post(
         "/api/login",
@@ -152,7 +151,7 @@ def fresh_user_token(api_client, admin_token):
 
 class TestHealth:
     """Test health check endpoint."""
-    
+
     def test_health_check(self, api_client):
         """Test API health check."""
         response = api_client.get("/api/health")
@@ -169,7 +168,7 @@ class TestHealth:
 
 class TestAuthentication:
     """Test login and registration."""
-    
+
     def test_admin_login(self, api_client):
         """Test admin login."""
         response = api_client.post(
@@ -181,7 +180,7 @@ class TestAuthentication:
         assert "token" in data
         assert data["username"] == "admin"
         assert data["role"] == "admin"
-    
+
     def test_login_invalid_credentials(self, api_client):
         """Test login with invalid credentials."""
         response = api_client.post(
@@ -190,7 +189,7 @@ class TestAuthentication:
         )
         assert response.status_code == 401
         assert "error" in response.json
-    
+
     def test_register_user(self, api_client):
         """Test user registration."""
         response = api_client.post(
@@ -203,7 +202,7 @@ class TestAuthentication:
         )
         assert response.status_code == 201
         assert "message" in response.json
-    
+
     def test_register_duplicate_username(self, api_client):
         """Test registration with duplicate username."""
         # First registration
@@ -215,7 +214,7 @@ class TestAuthentication:
                 "password": "password123",
             },
         )
-        
+
         # Duplicate attempt
         response = api_client.post(
             "/api/register",
@@ -227,7 +226,7 @@ class TestAuthentication:
         )
         assert response.status_code == 409
         assert "already exists" in response.json["error"]
-    
+
     def test_register_weak_password(self, api_client):
         """Test registration with weak password."""
         response = api_client.post(
@@ -249,11 +248,11 @@ class TestAuthentication:
 
 class TestJobSubmission:
     """Test job submission and management."""
-    
+
     def test_submit_job_valid(self, api_client, user_token):
         """Test valid job submission."""
         headers = {"Authorization": f"Bearer {user_token}"}
-        
+
         job_spec = {
             "receptor": {
                 "source": "pdb",
@@ -274,7 +273,7 @@ class TestJobSubmission:
                 "top_complexes": 9,
             },
         }
-        
+
         response = api_client.post(
             "/api/jobs",
             json=job_spec,
@@ -284,11 +283,11 @@ class TestJobSubmission:
         data = response.json
         assert "job_id" in data
         assert data["status"] == "pending"
-    
+
     def test_submit_job_missing_required_fields(self, api_client, user_token):
         """Test job submission with missing fields."""
         headers = {"Authorization": f"Bearer {user_token}"}
-        
+
         response = api_client.post(
             "/api/jobs",
             json={
@@ -302,7 +301,7 @@ class TestJobSubmission:
         )
         assert response.status_code == 400
         assert "error" in response.json
-    
+
     def test_submit_job_unauthenticated(self, api_client):
         """Test job submission without authentication."""
         response = api_client.post(
@@ -319,7 +318,7 @@ class TestJobSubmission:
 
 class TestJobHistory:
     """Test job listing and status retrieval."""
-    
+
     def test_list_jobs_empty(self, api_client, fresh_user_token):
         """A user who has submitted nothing sees an empty job list.
 
@@ -333,11 +332,11 @@ class TestJobHistory:
         data = response.json
         assert data["count"] == 0
         assert data["jobs"] == []
-    
+
     def test_list_jobs_after_submission(self, api_client, user_token):
         """Test listing jobs after submission."""
         headers = {"Authorization": f"Bearer {user_token}"}
-        
+
         # Submit job
         job_spec = {
             "receptor": {"source": "pdb", "path": DEMO_RECEPTOR},
@@ -351,22 +350,22 @@ class TestJobHistory:
             headers=headers,
         )
         job_id = submit_response.json["job_id"]
-        
+
         # List jobs
         list_response = api_client.get("/api/jobs", headers=headers)
         assert list_response.status_code == 200
         data = list_response.json
         assert data["count"] >= 1
-        
+
         # Find submitted job
         jobs = data["jobs"]
         job_ids = [j["job_id"] for j in jobs]
         assert job_id in job_ids
-    
+
     def test_get_job_details(self, api_client, user_token):
         """Test retrieving job details."""
         headers = {"Authorization": f"Bearer {user_token}"}
-        
+
         # Submit job
         job_spec = {
             "receptor": {"source": "pdb", "path": DEMO_RECEPTOR},
@@ -380,7 +379,7 @@ class TestJobHistory:
             headers=headers,
         )
         job_id = submit_response.json["job_id"]
-        
+
         # Get details
         details_response = api_client.get(
             f"/api/jobs/{job_id}",
@@ -390,7 +389,7 @@ class TestJobHistory:
         data = details_response.json
         assert data["job_id"] == job_id
         assert data["status"] == "pending"
-    
+
     def test_get_nonexistent_job(self, api_client, user_token):
         """Test retrieving non-existent job."""
         headers = {"Authorization": f"Bearer {user_token}"}
@@ -423,9 +422,7 @@ class TestProgressDownloadDelete:
         headers = {"Authorization": f"Bearer {admin_token}"}
         job_id = self._mgr().create_job("someone", {"receptor": {}, "peptide": {}})
         stages = ["input-validation", "receptor-prep", "lightdock"]
-        self._mgr().update_job_progress(
-            job_id, "receptor-prep", 1, len(stages), stages, completed=1
-        )
+        self._mgr().update_job_progress(job_id, "receptor-prep", 1, len(stages), stages, completed=1)
 
         resp = api_client.get(f"/api/jobs/{job_id}", headers=headers)
         assert resp.status_code == 200
@@ -512,7 +509,7 @@ class TestProgressDownloadDelete:
 
 class TestAccessControl:
     """Test access control and permissions."""
-    
+
     def test_admin_can_see_all_jobs(self, api_client, admin_token):
         """Test that admin can see all jobs."""
         # Register and login user
@@ -524,15 +521,15 @@ class TestAccessControl:
                 "password": "password123",
             },
         )
-        
+
         headers_admin = {"Authorization": f"Bearer {admin_token}"}
         api_client.post("/api/admin/users/admintest/approve", headers=headers_admin)
-        
+
         user_token = api_client.post(
             "/api/login",
             json={"username": "admintest", "password": "password123"},
         ).json["token"]
-        
+
         # User submits job
         job_spec = {
             "receptor": {"source": "pdb", "path": DEMO_RECEPTOR},
@@ -545,7 +542,7 @@ class TestAccessControl:
             json=job_spec,
             headers={"Authorization": f"Bearer {user_token}"},
         )
-        
+
         # Admin lists all jobs
         response = api_client.get(
             "/api/jobs",
@@ -562,7 +559,7 @@ class TestAccessControl:
 
 class TestAdminOperations:
     """Test admin-only operations."""
-    
+
     def test_list_users(self, api_client, admin_token):
         """Test listing all users."""
         headers = {"Authorization": f"Bearer {admin_token}"}
@@ -573,7 +570,7 @@ class TestAdminOperations:
         assert "count" in data
         # Should at least have admin user
         assert len(data["users"]) >= 1
-    
+
     def test_approve_user(self, api_client, admin_token):
         """Test user approval."""
         # Register user
@@ -585,7 +582,7 @@ class TestAdminOperations:
                 "password": "password123",
             },
         )
-        
+
         # Approve as admin
         headers = {"Authorization": f"Bearer {admin_token}"}
         response = api_client.post(
@@ -593,18 +590,18 @@ class TestAdminOperations:
             headers=headers,
         )
         assert response.status_code == 200
-        
+
         # Try to login (should work now)
         login_response = api_client.post(
             "/api/login",
             json={"username": "tobapprove", "password": "password123"},
         )
         assert login_response.status_code == 200
-    
+
     def test_non_admin_cannot_access_admin_endpoints(self, api_client, user_token):
         """Test that non-admin users cannot access admin endpoints."""
         headers = {"Authorization": f"Bearer {user_token}"}
-        
+
         response = api_client.get(
             "/api/admin/users",
             headers=headers,

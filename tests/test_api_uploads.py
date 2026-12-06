@@ -9,8 +9,6 @@ failed at receptor preparation.
 
 import io
 
-import pytest
-
 # Reuse the app/client/token fixtures, which must configure the environment
 # before backend.api_server is imported.
 from tests.test_api_integration import (  # noqa: F401
@@ -72,17 +70,13 @@ def test_upload_stores_structure(api_client, user_token):
 
 
 def test_upload_rejects_missing_file_part(api_client, user_token):
-    response = api_client.post(
-        "/api/upload", headers=_auth(user_token), data={}, content_type="multipart/form-data"
-    )
+    response = api_client.post("/api/upload", headers=_auth(user_token), data={}, content_type="multipart/form-data")
     assert response.status_code == 400
     assert "file" in response.json["error"]
 
 
 def test_upload_rejects_file_without_coordinates(api_client, user_token):
-    response = _upload(
-        api_client, user_token, content="HEADER  nothing\nEND\n", filename="empty.pdb"
-    )
+    response = _upload(api_client, user_token, content="HEADER  nothing\nEND\n", filename="empty.pdb")
     assert response.status_code == 400
     assert "ATOM" in response.json["error"]
 
@@ -116,9 +110,7 @@ def test_submit_accepts_uploaded_path(api_client, user_token):
     upload = _upload(api_client, user_token)
     assert upload.status_code == 201
 
-    response = api_client.post(
-        "/api/jobs", headers=_auth(user_token), json=_job_spec(upload.json["path"])
-    )
+    response = api_client.post("/api/jobs", headers=_auth(user_token), json=_job_spec(upload.json["path"]))
     assert response.status_code == 202, response.data
     assert response.json["job_id"]
 
@@ -130,17 +122,13 @@ def test_submit_rejects_bare_filename(api_client, user_token):
     It never uploaded the file, only its name, so the server had nothing to
     open. That must be a clear 400 at submit, not a job that fails later.
     """
-    response = api_client.post(
-        "/api/jobs", headers=_auth(user_token), json=_job_spec("receptor.pdb")
-    )
+    response = api_client.post("/api/jobs", headers=_auth(user_token), json=_job_spec("receptor.pdb"))
     assert response.status_code == 400
     assert "permitted directories" in response.json["error"]
 
 
 def test_submit_rejects_absolute_path_outside_roots(api_client, user_token):
-    response = api_client.post(
-        "/api/jobs", headers=_auth(user_token), json=_job_spec("/etc/passwd")
-    )
+    response = api_client.post("/api/jobs", headers=_auth(user_token), json=_job_spec("/etc/passwd"))
     assert response.status_code == 400
     assert "permitted directories" in response.json["error"]
 
@@ -164,9 +152,7 @@ def test_submit_rejects_empty_peptide_sequence(api_client, user_token):
     response = api_client.post(
         "/api/jobs",
         headers=_auth(user_token),
-        json=_job_spec(
-            upload.json["path"], peptide={"source": "sequence", "sequence": "  "}
-        ),
+        json=_job_spec(upload.json["path"], peptide={"source": "sequence", "sequence": "  "}),
     )
     assert response.status_code == 400
     assert "empty" in response.json["error"].lower()
@@ -201,13 +187,9 @@ def test_submit_normalises_path_to_absolute(api_client, user_token):
     checked.
     """
     upload = _upload(api_client, user_token)
-    submit = api_client.post(
-        "/api/jobs", headers=_auth(user_token), json=_job_spec(upload.json["path"])
-    )
+    submit = api_client.post("/api/jobs", headers=_auth(user_token), json=_job_spec(upload.json["path"]))
     assert submit.status_code == 202
 
-    job = api_client.get(
-        f"/api/jobs/{submit.json['job_id']}", headers=_auth(user_token)
-    )
+    job = api_client.get(f"/api/jobs/{submit.json['job_id']}", headers=_auth(user_token))
     assert job.status_code == 200
     assert job.json["spec"]["receptor"]["path"].startswith("/")

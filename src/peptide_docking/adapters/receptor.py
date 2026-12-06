@@ -9,15 +9,17 @@ from typing import Optional
 
 try:
     from Bio import PDB
+
     HAS_BIOPYTHON = True
 except ImportError:
     HAS_BIOPYTHON = False
 
 try:
-    from pdbfixer import PDBFixer
     # PDBFixer builds OpenMM Topology/positions, so the matching writer is
     # OpenMM's PDBFile — not Biopython's (Bio.PDB has no PDBFile).
     from openmm.app import PDBFile as OpenMMPDBFile
+    from pdbfixer import PDBFixer
+
     HAS_PDBFIXER = True
 except ImportError:
     HAS_PDBFIXER = False
@@ -25,6 +27,7 @@ except ImportError:
 
 class ReceptorPreparationError(Exception):
     """Base exception for receptor prep errors."""
+
     pass
 
 
@@ -51,16 +54,14 @@ class ReceptorStructure:
     def _load_structure(self):
         """Load structure using Biopython."""
         if not HAS_BIOPYTHON:
-            raise ReceptorPreparationError(
-                "Biopython not installed. Install with: pip install biopython"
-            )
+            raise ReceptorPreparationError("Biopython not installed. Install with: pip install biopython")
 
         try:
             parser = PDB.PDBParser(QUIET=True)
             structure = parser.get_structure("receptor", str(self.pdb_path))
             return structure
         except Exception as e:
-            raise ReceptorPreparationError(f"Failed to parse PDB: {e}")
+            raise ReceptorPreparationError(f"Failed to parse PDB: {e}") from e
 
     def _identify_chains(self) -> dict[str, PDB.Chain.Chain]:
         """Get all chains in structure."""
@@ -128,13 +129,11 @@ class ReceptorStructure:
                 OpenMMPDBFile.writeFile(fixer.topology, fixer.positions, f)
 
         except Exception as e:
-            raise ReceptorPreparationError(f"PDBFixer normalization failed: {e}")
+            raise ReceptorPreparationError(f"PDBFixer normalization failed: {e}") from e
 
     def _write_structure(self, output_path: Path) -> None:
         """Write structure to PDB file (Biopython fallback)."""
         try:
-            writer = PDB.PPBuilder()
-            # Use structure as-is
             if not HAS_BIOPYTHON:
                 raise ReceptorPreparationError("Biopython required for PDB write")
 
@@ -144,7 +143,7 @@ class ReceptorStructure:
                     dst.write(src.read())
 
         except Exception as e:
-            raise ReceptorPreparationError(f"Failed to write normalized PDB: {e}")
+            raise ReceptorPreparationError(f"Failed to write normalized PDB: {e}") from e
 
 
 _COORD_RECORDS = ("ATOM", "HETATM", "ANISOU", "TER")
@@ -218,8 +217,7 @@ def prepare_receptor(
     # Validate chain if requested
     if validate_chain and not receptor.has_chain(validate_chain):
         raise ReceptorPreparationError(
-            f"Chain {validate_chain} not found in receptor. "
-            f"Available chains: {list(receptor.chains.keys())}"
+            f"Chain {validate_chain} not found in receptor. " f"Available chains: {list(receptor.chains.keys())}"
         )
 
     prep_source = receptor
@@ -227,8 +225,7 @@ def prepare_receptor(
     if extract_chain:
         if not receptor.has_chain(extract_chain):
             raise ReceptorPreparationError(
-                f"Chain {extract_chain} not found in receptor. "
-                f"Available chains: {list(receptor.chains.keys())}"
+                f"Chain {extract_chain} not found in receptor. " f"Available chains: {list(receptor.chains.keys())}"
             )
         tmp_single = output_path.parent / f".{output_path.stem}__chain_{extract_chain}.pdb"
         _filter_single_chain(pdb_path, tmp_single, extract_chain)

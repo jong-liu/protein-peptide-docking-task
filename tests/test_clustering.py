@@ -2,12 +2,9 @@
 Unit tests for RMSD clustering and Top-9 selection.
 """
 
-import json
-import tempfile
 from pathlib import Path
 
 import numpy as np
-import pytest
 
 from peptide_docking.adapters.clustering import (
     ClusteringEngine,
@@ -133,10 +130,7 @@ class TestTop9Selector:
 
     def test_select_top_n_respects_limit(self):
         """Selection respects top_n limit."""
-        pose_infos = [
-            PoseInfo(pose_id=i, pdb_path=Path(f"p{i}.pdb"), score=-50.0 + i, cluster_id=i)
-            for i in range(10)
-        ]
+        pose_infos = [PoseInfo(pose_id=i, pdb_path=Path(f"p{i}.pdb"), score=-50.0 + i, cluster_id=i) for i in range(10)]
         cluster_ids = np.array(list(range(10)))
         rmsd_matrix = np.eye(10)  # Orthogonal (all different)
 

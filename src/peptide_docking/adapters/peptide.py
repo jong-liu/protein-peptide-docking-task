@@ -15,6 +15,7 @@ from typing import Optional
 
 try:
     from Bio import PDB
+
     HAS_BIOPYTHON = True
 except ImportError:
     HAS_BIOPYTHON = False
@@ -22,6 +23,7 @@ except ImportError:
 
 class PeptidePreparationError(Exception):
     """Base exception for peptide prep errors."""
+
     pass
 
 
@@ -48,16 +50,14 @@ class PeptideStructure:
     def _load_structure(self):
         """Load structure using Biopython."""
         if not HAS_BIOPYTHON:
-            raise PeptidePreparationError(
-                "Biopython not installed. Install with: pip install biopython"
-            )
+            raise PeptidePreparationError("Biopython not installed. Install with: pip install biopython")
 
         try:
             parser = PDB.PDBParser(QUIET=True)
             structure = parser.get_structure("peptide", str(self.pdb_path))
             return structure
         except Exception as e:
-            raise PeptidePreparationError(f"Failed to parse PDB: {e}")
+            raise PeptidePreparationError(f"Failed to parse PDB: {e}") from e
 
     def _identify_chains(self) -> dict[str, PDB.Chain.Chain]:
         """Get all chains in structure."""
@@ -89,7 +89,7 @@ class PeptideStructure:
                     dst.write(src.read())
 
         except Exception as e:
-            raise PeptidePreparationError(f"Failed to write peptide PDB: {e}")
+            raise PeptidePreparationError(f"Failed to write peptide PDB: {e}") from e
 
 
 BUILD_SCRIPT = "build_peptide_from_sequence.py"
@@ -161,13 +161,9 @@ def prepare_peptide_from_sequence(
     ]
 
     try:
-        result = subprocess.run(
-            args, capture_output=True, text=True, timeout=_BUILD_TIMEOUT_SECONDS
-        )
+        result = subprocess.run(args, capture_output=True, text=True, timeout=_BUILD_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired as exc:
-        raise PeptidePreparationError(
-            f"Peptide build timed out after {_BUILD_TIMEOUT_SECONDS}s"
-        ) from exc
+        raise PeptidePreparationError(f"Peptide build timed out after {_BUILD_TIMEOUT_SECONDS}s") from exc
     except OSError as exc:
         raise PeptidePreparationError(f"Could not run the peptide builder: {exc}") from exc
 
@@ -180,19 +176,12 @@ def prepare_peptide_from_sequence(
         raise PeptidePreparationError(f"Peptide build failed: {detail}")
 
     if not output_path.is_file():
-        raise PeptidePreparationError(
-            f"Peptide builder reported success but wrote no file at {output_path}"
-        )
+        raise PeptidePreparationError(f"Peptide builder reported success but wrote no file at {output_path}")
 
-    atom_records = sum(
-        1
-        for line in output_path.read_text().splitlines()
-        if line.startswith(("ATOM", "HETATM"))
-    )
+    atom_records = sum(1 for line in output_path.read_text().splitlines() if line.startswith(("ATOM", "HETATM")))
     if atom_records == 0:
         raise PeptidePreparationError(
-            f"Built peptide {output_path} contains no atoms; the docking engine "
-            "cannot use it"
+            f"Built peptide {output_path} contains no atoms; the docking engine " "cannot use it"
         )
 
 
@@ -224,8 +213,7 @@ def prepare_peptide(
         # Validate chain if requested
         if validate_chain and not peptide.has_chain(validate_chain):
             raise PeptidePreparationError(
-                f"Chain {validate_chain} not found in peptide. "
-                f"Available chains: {list(peptide.chains.keys())}"
+                f"Chain {validate_chain} not found in peptide. " f"Available chains: {list(peptide.chains.keys())}"
             )
 
         # Write output

@@ -16,7 +16,6 @@ from typing import Optional
 from peptide_docking.adapters.clustering import (
     ClusteringEngine,
     RMSDCalculator,
-    Top9Selector,
 )
 from peptide_docking.adapters.flexpeptide import run_flexpeptide_refinement
 from peptide_docking.adapters.lightdock import run_lightdock_docking
@@ -319,7 +318,7 @@ class ReceptorPrepStage(StubStage):
                 compute_hash=True,
             )
         except Exception as e:
-            raise RuntimeError(f"Receptor preparation failed: {e}")
+            raise RuntimeError(f"Receptor preparation failed: {e}") from e
 
     def verify(self, ctx: ExecutionContext) -> None:
         """Verify receptor output."""
@@ -371,7 +370,7 @@ class PeptidePrepStage(StubStage):
                 compute_hash=True,
             )
         except Exception as e:
-            raise RuntimeError(f"Peptide preparation failed: {e}")
+            raise RuntimeError(f"Peptide preparation failed: {e}") from e
 
     def verify(self, ctx: ExecutionContext) -> None:
         """Verify peptide output."""
@@ -407,9 +406,7 @@ class ConstraintGenStage(StubStage):
                 try:
                     int(number)
                 except ValueError:
-                    raise ValueError(
-                        f"Invalid residue number: {number} in {residue_str}"
-                    )
+                    raise ValueError(f"Invalid residue number: {number} in {residue_str}") from None
 
     def run(self, ctx: ExecutionContext) -> None:
         """Write the binding-site restraints file LightDock consumes.
@@ -428,9 +425,7 @@ class ConstraintGenStage(StubStage):
 
         receptor_pdb = ctx.output_dir / "receptor_prepared.pdb"
         if not receptor_pdb.is_file():
-            raise ValueError(
-                f"Cannot generate restraints: prepared receptor not found at {receptor_pdb}"
-            )
+            raise ValueError(f"Cannot generate restraints: prepared receptor not found at {receptor_pdb}")
 
         # (chain, residue number) -> residue name, from PDB column positions.
         residue_names: dict[tuple[str, int], str] = {}
@@ -458,10 +453,7 @@ class ConstraintGenStage(StubStage):
             lines.append(f"R {chain}.{resname}.{resnum}")
 
         if missing:
-            raise ValueError(
-                "Binding-site residues not present in the prepared receptor: "
-                f"{', '.join(missing)}"
-            )
+            raise ValueError("Binding-site residues not present in the prepared receptor: " f"{', '.join(missing)}")
 
         restraints_path = ctx.output_dir / self.RESTRAINTS_FILENAME
         restraints_path.write_text("\n".join(lines) + "\n")
@@ -503,13 +495,9 @@ class LightDockStage(StubStage):
         peptide_pdb = ctx.output_dir / "peptide_prepared.pdb"
 
         if not receptor_pdb.exists():
-            raise ValueError(
-                f"Prepared receptor PDB not found: {receptor_pdb}"
-            )
+            raise ValueError(f"Prepared receptor PDB not found: {receptor_pdb}")
         if not peptide_pdb.exists():
-            raise ValueError(
-                f"Prepared peptide PDB not found: {peptide_pdb}"
-            )
+            raise ValueError(f"Prepared peptide PDB not found: {peptide_pdb}")
 
     def run(self, ctx: ExecutionContext) -> None:
         """Run LightDock docking."""
@@ -539,9 +527,7 @@ class LightDockStage(StubStage):
 
             if results is None:
                 # LightDock not installed, skip
-                ctx.manifest.warnings.append(
-                    "LightDock not installed; skipping docking"
-                )
+                ctx.manifest.warnings.append("LightDock not installed; skipping docking")
                 return
 
             # Make the real cost visible: with binding-site restraints LightDock
@@ -565,7 +551,7 @@ class LightDockStage(StubStage):
                 )
 
         except Exception as e:
-            raise RuntimeError(f"LightDock docking failed: {e}")
+            raise RuntimeError(f"LightDock docking failed: {e}") from e
 
     def verify(self, ctx: ExecutionContext) -> None:
         """Verify docking output."""
@@ -613,7 +599,7 @@ class PoseFilteringStage(StubStage):
         pose_files = lightdock_pose_files(ctx)
 
         retain_poses = ctx.job_spec.filtering.retain_poses
-        filtered_poses = pose_files[:min(retain_poses, len(pose_files))]
+        filtered_poses = pose_files[: min(retain_poses, len(pose_files))]
 
         # Save filtered pose list
         filtered_dir = ctx.output_dir / "filtered_poses"
@@ -756,7 +742,7 @@ class FlexPepDockStage(StubStage):
             )
 
         except Exception as e:
-            raise RuntimeError(f"FlexPepDock refinement failed: {e}")
+            raise RuntimeError(f"FlexPepDock refinement failed: {e}") from e
 
     def verify(self, ctx: ExecutionContext) -> None:
         """Verify refined poses exist."""
@@ -774,10 +760,7 @@ class FlexPepDockStage(StubStage):
         flexpeptide_dir = ctx.output_dir / "flexpeptide"
         refined_files = list(flexpeptide_dir.glob("pose_*_refined.pdb"))
         if not refined_files:
-            raise ValueError(
-                f"FlexPepDock reported success but produced no refined poses in "
-                f"{flexpeptide_dir}"
-            )
+            raise ValueError(f"FlexPepDock reported success but produced no refined poses in " f"{flexpeptide_dir}")
 
 
 class ScoringQCStage(StubStage):
@@ -820,11 +803,7 @@ class RMSDClusteringStage(StubStage):
         flexpeptide_dir = ctx.output_dir / "flexpeptide"
 
         filtered_poses = list(filtered_dir.glob("pose_*.pdb")) if filtered_dir.exists() else []
-        refined_poses = (
-            list(flexpeptide_dir.glob("pose_*_refined.pdb"))
-            if flexpeptide_dir.exists()
-            else []
-        )
+        refined_poses = list(flexpeptide_dir.glob("pose_*_refined.pdb")) if flexpeptide_dir.exists() else []
 
         all_poses = filtered_poses + refined_poses
         if not all_poses and not ctx.dry_run:
@@ -840,11 +819,7 @@ class RMSDClusteringStage(StubStage):
         flexpeptide_dir = ctx.output_dir / "flexpeptide"
 
         filtered_poses = list(filtered_dir.glob("pose_*.pdb")) if filtered_dir.exists() else []
-        refined_poses = (
-            list(flexpeptide_dir.glob("pose_*_refined.pdb"))
-            if flexpeptide_dir.exists()
-            else []
-        )
+        refined_poses = list(flexpeptide_dir.glob("pose_*_refined.pdb")) if flexpeptide_dir.exists() else []
 
         # Use refined poses if available, otherwise use filtered
         all_poses = refined_poses if refined_poses else filtered_poses
@@ -876,7 +851,7 @@ class RMSDClusteringStage(StubStage):
             "num_clusters": int(len(set(cluster_ids))),
             "assignments": [
                 {"pose_id": i, "pdb_path": str(p), "cluster_id": int(cid)}
-                for i, (p, cid) in enumerate(zip(all_poses, cluster_ids))
+                for i, (p, cid) in enumerate(zip(all_poses, cluster_ids, strict=False))
             ],
         }
 
@@ -949,7 +924,7 @@ class Top9SelectionStage(StubStage):
             # (graceful fallback to unfiltered selection)
             pass
 
-    def run(self, ctx: ExecutionContext) -> None:
+    def run(self, ctx: ExecutionContext) -> None:  # noqa: C901 (cohesive selection+fallback flow)
         """Select top N representative poses."""
         if ctx.dry_run:
             return
@@ -981,18 +956,13 @@ class Top9SelectionStage(StubStage):
                 all_poses.extend(filtered_dir.glob("pose_*.pdb"))
 
             ranked = sorted(all_poses, key=lambda p: _score_sort_key(score_of(p)))
-            selected = [
-                {"pdb_path": str(p), "score": score_of(p), "cluster_id": None}
-                for p in ranked[:top_n]
-            ]
+            selected = [{"pdb_path": str(p), "score": score_of(p), "cluster_id": None} for p in ranked[:top_n]]
         else:
             with open(cluster_file, "r") as f:
                 cluster_data = json.load(f)
 
             assignments = cluster_data["assignments"]
-            num_clusters = int(cluster_data.get("num_clusters", 0)) or len(
-                {a["cluster_id"] for a in assignments}
-            )
+            num_clusters = int(cluster_data.get("num_clusters", 0)) or len({a["cluster_id"] for a in assignments})
 
             cluster_map: dict = {}
             for assign in assignments:
@@ -1143,7 +1113,7 @@ class ReportStage(StubStage):
                 ctx.manifest.add_artifact(
                     file_path=str(pose_pdb),
                     stage=self.name,
-                    description=f"Reported pose",
+                    description="Reported pose",
                     compute_hash=False,
                 )
 
@@ -1162,7 +1132,7 @@ class ReportStage(StubStage):
             )
 
         except Exception as e:
-            raise RuntimeError(f"Report generation failed: {e}")
+            raise RuntimeError(f"Report generation failed: {e}") from e
 
     def verify(self, ctx: ExecutionContext) -> None:
         """Verify report was generated."""
