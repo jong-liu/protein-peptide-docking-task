@@ -213,30 +213,6 @@ footer p {
   color: var(--text-muted);
 }
 
-.api-config {
-  margin-top: 24px;
-  border-top: 1px solid var(--border);
-  padding-top: 16px;
-}
-
-.api-config summary {
-  cursor: pointer;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.api-config input {
-  width: 100%;
-  margin-top: 8px;
-}
-
-.api-config code {
-  background: var(--bg-alt);
-  padding: 2px 6px;
-  border-radius: 3px;
-  font-size: 11px;
-}
-
 /* Cards */
 .card {
   background: var(--bg);

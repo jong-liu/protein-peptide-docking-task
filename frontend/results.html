@@ -234,8 +234,9 @@
     // API Helper
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+    // Fixed public endpoint (cloudflared named tunnel -> local server :5000).
     function apiBase() {
-      return LS.get("ppdock_api_base", "http://localhost:5000");
+      return "https://ppdock.biobug.ai";
     }
 
     function token() {

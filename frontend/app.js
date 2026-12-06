@@ -17,15 +17,15 @@ const LS = {
 
 // ── API Configuration ─────────────────────────────────
 // Permanent public endpoint: cloudflared named tunnel -> local server :5000.
+// The backend URL is now fixed, so there is no in-page API Base setting; the
+// endpoint is hardcoded here. Clear any stale override a browser may still hold
+// from the earlier ephemeral-tunnel era (otherwise it would point at a dead URL
+// with no UI left to fix it).
 const DEFAULT_API_BASE = "https://ppdock.biobug.ai";
+LS.del("ppdock_api_base");
 
 function apiBase() {
-  const stored = LS.get("ppdock_api_base", DEFAULT_API_BASE);
-  return stored.replace(/\/$/, "");
-}
-
-function setApiBase(url) {
-  LS.set("ppdock_api_base", url);
+  return DEFAULT_API_BASE.replace(/\/$/, "");
 }
 
 function token() {
@@ -117,19 +117,6 @@ $("toLogin")?.addEventListener("click", (e) => {
   e.preventDefault();
   switchAuthView("login");
 });
-
-// API Base input
-$("apiBase")?.addEventListener("change", () => {
-  const url = $("apiBase").value.trim();
-  if (url) {
-    setApiBase(url);
-    alert("✅ API Base updated");
-  }
-});
-
-// API Base default display
-setText($("defaultApiBase"), DEFAULT_API_BASE);
-$("apiBase").value = LS.get("ppdock_api_base", DEFAULT_API_BASE);
 
 // Login
 $("loginBtn")?.addEventListener("click", async () => {
