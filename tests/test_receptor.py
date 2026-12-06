@@ -99,6 +99,45 @@ class TestPrepareReceptor:
                     use_pdbfixer=False,
                 )
 
+    def test_extract_single_chain_and_relabel(self):
+        """A multi-chain structure is reduced to the chosen chain, relabeled A."""
+        pdb_path = Path(__file__).parent / "fixtures" / "test_receptor.pdb"
+        source = ReceptorStructure(pdb_path)
+        # fixture has chains A (2 residues) and B (1 residue)
+        assert source.has_chain("A") and source.has_chain("B")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            output_path = Path(tmpdir) / "receptor_prepared.pdb"
+            prepare_receptor(
+                pdb_path=pdb_path,
+                output_path=output_path,
+                validate_chain="B",
+                use_pdbfixer=False,
+                extract_chain="B",
+                relabel_chain="A",
+            )
+
+            prepared = ReceptorStructure(output_path)
+            # Only one chain remains, labeled A, holding chain B's residues.
+            assert list(prepared.chains.keys()) == ["A"]
+            assert prepared.get_chain_length("A") == source.get_chain_length("B")
+            # No temp single-chain file is left behind next to the output.
+            assert not list(Path(tmpdir).glob(".*chain_*"))
+
+    def test_extract_nonexistent_chain_errors(self):
+        """Extracting a chain that is not present fails clearly."""
+        pdb_path = Path(__file__).parent / "fixtures" / "test_receptor.pdb"
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            output_path = Path(tmpdir) / "receptor_prepared.pdb"
+            with pytest.raises(ReceptorPreparationError, match="Chain Z not found"):
+                prepare_receptor(
+                    pdb_path=pdb_path,
+                    output_path=output_path,
+                    use_pdbfixer=False,
+                    extract_chain="Z",
+                )
+
 
 class TestReceptorPrepStage:
     """Tests for ReceptorPrepStage in DAG."""

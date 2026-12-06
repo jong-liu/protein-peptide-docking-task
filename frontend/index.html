@@ -74,7 +74,7 @@
 
           <!-- Receptor Input -->
           <fieldset>
-            <legend>Receptor (Protein · Chain A)</legend>
+            <legend>Receptor (Protein)</legend>
             <div class="input-group">
               <button type="button" class="seg active" data-mode="receptor-id">PDB ID</button>
               <button type="button" class="seg" data-mode="receptor-pdb">Upload .pdb</button>
@@ -83,10 +83,12 @@
               <label>PDB ID
                 <input id="receptorPdbId" type="text" maxlength="4" placeholder="E.g. 1HPV" />
               </label>
+              <button type="button" class="secondary" id="receptorLoadChains">Load chains</button>
               <small class="muted">
-                RCSB Protein Data Bank identifier. The structure is fetched from RCSB and
+                RCSB Protein Data Bank identifier. Click "Load chains" to list the chains in the
+                structure, then pick which one is the receptor. It is fetched from RCSB and
                 preprocessed server-side (heteroatoms/waters removed, missing atoms rebuilt)
-                to produce the receptor before docking.
+                before docking.
               </small>
             </div>
             <div id="receptor-pdb-input" hidden>
@@ -94,7 +96,15 @@
                 <input id="receptorFile" type="file" accept=".pdb" />
               </label>
             </div>
-            <input id="receptorChain" type="text" value="A" placeholder="Chain ID (default: A)" />
+            <label>Receptor chain (used as Chain A)
+              <select id="receptorChain">
+                <option value="A">A</option>
+              </select>
+            </label>
+            <small class="muted" id="receptorChainStatus">
+              For a multi-chain structure, pick the single chain to use as the receptor;
+              it is isolated and relabeled Chain A for docking.
+            </small>
           </fieldset>
 
           <!-- Peptide Input -->

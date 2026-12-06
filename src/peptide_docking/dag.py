@@ -274,18 +274,31 @@ class ReceptorPrepStage(StubStage):
         output_path = ctx.output_dir / "receptor_prepared.pdb"
 
         try:
+            # Isolate the chosen receptor chain and relabel it to "A". This lets
+            # a multi-chain structure (e.g. an RCSB complex) be reduced to the one
+            # chain the user selected, which then becomes the canonical receptor
+            # chain "A" downstream — restraints, RMSD clustering and FlexPepDock
+            # all key off chain A/B (see lightdock adapter RECEPTOR_CHAIN_ID).
+            canonical_chain = "A"
             prepare_receptor(
                 pdb_path=receptor_path,
                 output_path=output_path,
                 validate_chain=receptor.chain,
                 use_pdbfixer=True,
+                extract_chain=receptor.chain,
+                relabel_chain=canonical_chain,
             )
 
             # Record artifact
+            relabel_note = (
+                f"chain {receptor.chain} → {canonical_chain}"
+                if receptor.chain != canonical_chain
+                else f"chain {canonical_chain}"
+            )
             ctx.manifest.add_artifact(
                 file_path=str(output_path),
                 stage=self.name,
-                description=f"Prepared receptor (chain {receptor.chain})",
+                description=f"Prepared receptor ({relabel_note}, single chain)",
                 compute_hash=True,
             )
         except Exception as e:

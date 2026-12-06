@@ -279,6 +279,58 @@ $qa("[data-mode]").forEach((btn) => {
   });
 });
 
+// "Load chains": fetch the structure by PDB ID and populate the chain picker so
+// the user can choose the receptor chain before submitting.
+$("receptorLoadChains")?.addEventListener("click", async () => {
+  const btn = $("receptorLoadChains");
+  const status = $("receptorChainStatus");
+  const pdbId = $("receptorPdbId").value.trim().toUpperCase();
+
+  if (!/^[0-9A-Z]{4}$/.test(pdbId)) {
+    setText(status, "Enter a valid 4-character PDB ID first (e.g. 1HPV)");
+    return;
+  }
+
+  btn.disabled = true;
+  setText(status, `Fetching ${pdbId} from RCSB…`);
+  try {
+    const r = await fetchReceptorById(pdbId);
+    receptorCache = { pdbId, path: r.info.path, chains: r.chains, atom_records: r.info.atom_records };
+    populateChainSelect(r.chains, $("receptorChain").value);
+    setText(
+      status,
+      r.chains.length > 1
+        ? `Chains in ${pdbId}: ${r.chains.join(", ")} — pick the receptor chain (used as Chain A)`
+        : `${pdbId} has a single chain (${r.chains.join(", ") || "unlabeled"}); it will be used as Chain A`
+    );
+  } catch (e) {
+    setText(status, `❌ ${e.message}`);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// On selecting an upload, read its chains locally and populate the picker.
+$("receptorFile")?.addEventListener("change", async () => {
+  const file = $("receptorFile").files?.[0];
+  const status = $("receptorChainStatus");
+  if (!file) return;
+  try {
+    const chains = detectChains(await file.text());
+    populateChainSelect(chains, $("receptorChain").value);
+    setText(
+      status,
+      chains.length > 1
+        ? `Chains in file: ${chains.join(", ")} — pick the receptor chain (used as Chain A)`
+        : chains.length === 1
+          ? `Single chain (${chains[0]}) detected; it will be used as Chain A`
+          : "No chain IDs in file; the receptor will be used as Chain A"
+    );
+  } catch {
+    // Non-fatal: chain resolution still runs at submit time.
+  }
+});
+
 // ── Structure Upload ──────────────────────────────────
 
 const STANDARD_AA = "ACDEFGHIKLMNPQRSTVWY";
@@ -286,6 +338,10 @@ const STANDARD_AA = "ACDEFGHIKLMNPQRSTVWY";
 // What the last submission actually uploaded and sent. Surfaced in the submit
 // confirmation so the user can verify it rather than trusting the form.
 let lastSubmitNotes = [];
+
+// Caches the last receptor fetched by PDB ID, so clicking "Load chains" (to
+// populate the chain picker) and then submitting does not fetch RCSB twice.
+let receptorCache = { pdbId: null, path: null, chains: [], atom_records: 0 };
 
 /**
  * Send a structure to the server and return its stored path.
@@ -353,6 +409,27 @@ async function fetchReceptorById(pdbId) {
     throw new Error(data.error || `PDB fetch failed (HTTP ${res.status})`);
   }
   return { spec: { source: "pdb", path: data.path }, info: data, chains: data.chains || [] };
+}
+
+/**
+ * Fill the receptor chain <select> with the chains detected in a structure, so
+ * the user can pick which chain is the receptor. Preserves the current pick when
+ * it is still available; otherwise selects the first chain.
+ */
+function populateChainSelect(chains, preferred) {
+  const sel = $("receptorChain");
+  if (!sel) return;
+  if (!chains || !chains.length) {
+    // No chain IDs detected (e.g. a legacy single-chain file): keep a plain
+    // default so a job can still be submitted.
+    sel.innerHTML = '<option value="A">A</option>';
+    sel.value = "A";
+    return;
+  }
+  sel.innerHTML = chains
+    .map((c) => `<option value="${c}">${c}</option>`)
+    .join("");
+  sel.value = preferred && chains.includes(preferred) ? preferred : chains[0];
 }
 
 /** Upload whichever of (file picker, pasted text) the user supplied. */
@@ -507,8 +584,27 @@ async function buildJobSpec() {
     if (!/^[0-9A-Z]{4}$/.test(pdbId)) {
       throw new Error("Please enter a valid 4-character PDB ID (e.g. 1HPV)");
     }
-    receptor = await fetchReceptorById(pdbId);
-    notes.push(`Receptor: PDB ${pdbId} fetched from RCSB (${receptor.info.atom_records} atoms)`);
+    // Reuse the structure already fetched by "Load chains" when the ID matches,
+    // so we do not download from RCSB twice.
+    if (receptorCache.pdbId === pdbId && receptorCache.path) {
+      receptor = {
+        spec: { source: "pdb", path: receptorCache.path },
+        info: receptorCache,
+        chains: receptorCache.chains,
+      };
+    } else {
+      receptor = await fetchReceptorById(pdbId);
+      receptorCache = {
+        pdbId,
+        path: receptor.info.path,
+        chains: receptor.chains,
+        atom_records: receptor.info.atom_records,
+      };
+    }
+    notes.push(
+      `Receptor: PDB ${pdbId} from RCSB (${receptor.info.atom_records} atoms` +
+        (receptor.chains.length ? `, chains ${receptor.chains.join("/")}` : "") + ")"
+    );
   } else {
     receptor = await resolveStructureInput({
       fileEl: $("receptorFile"),
@@ -567,6 +663,7 @@ async function buildJobSpec() {
     label: "Receptor",
   });
   if (receptorChainResolved.note) notes.push(`⚠️ ${receptorChainResolved.note}`);
+  notes.push(`Receptor chain: ${receptorChainResolved.chain} → isolated and used as Chain A`);
 
   const spec = {
     receptor: {
