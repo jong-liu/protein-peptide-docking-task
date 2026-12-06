@@ -83,17 +83,30 @@ bash scripts/test-api.sh http://localhost:5000 admin
 
 ## 📂 測試檔案結構
 
+完整測試套件共 **13 個檔案、208 個測試**（`pytest` 全跑約 20 秒）：
+
 ```
 tests/
-├── conftest.py                    # Pytest fixtures (全域)
-├── test_schema.py                 # Phase 0：Pydantic 驗證 (13 tests)
-├── test_cli.py                    # Phase 0：CLI 命令 (6 tests)
-├── test_integration.py            # Phase 4：Report generation (12 tests)
-└── test_api_integration.py        # Phase 6：API endpoints (20+ tests) ✨ NEW
+├── conftest.py                 # Pytest fixtures (全域)
+├── test_schema.py             # Pydantic JobRequest 驗證
+├── test_cli.py                # CLI 命令 (validate / dry-run / run)
+├── test_dag.py                # DAG 組裝與 dry-run
+├── test_receptor.py          # Receptor 前處理
+├── test_pdb_utils.py         # PDB 正規化 / normalize_complex
+├── test_lightdock.py         # LightDock adapter
+├── test_flexpepdock_adapter.py # FlexPepDock (PyRosetta) adapter
+├── test_flexpeptide.py       # Refinement 階段
+├── test_clustering.py        # RMSD clustering
+├── test_integration.py       # Top9 selection + report generation
+├── test_uploads.py           # 上傳路徑安全 (resolve_input_path)
+├── test_api_uploads.py       # /api/upload 端點
+└── test_api_integration.py   # API 端點整合 (登入/註冊/送單/結果)
 
 scripts/
-└── test-api.sh                    # Manual HTTP tests with curl ✨ NEW
+└── test-api.sh               # 手動 HTTP 測試 (curl)
 ```
+
+全套件執行：`pytest`（或 `.venv/bin/python -m pytest`）。
 
 ---
 
