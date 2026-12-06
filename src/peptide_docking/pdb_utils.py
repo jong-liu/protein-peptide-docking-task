@@ -198,7 +198,17 @@ def normalize_complex(
 
 
 _ATOM_NAME = slice(12, 16)
+_RES_NAME = slice(17, 20)
 _ELEMENT = slice(76, 78)
+
+# The 20 standard amino acids, three-letter codes. DFIRE scores only these;
+# ions, ligands, nucleotides and water (HETATM residues) abort the whole run.
+_STANDARD_AA_3 = frozenset(
+    {
+        "ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY", "HIS", "ILE",
+        "LEU", "LYS", "MET", "PHE", "PRO", "SER", "THR", "TRP", "TYR", "VAL",
+    }
+)
 
 
 def is_hydrogen(line: str) -> bool:
@@ -224,30 +234,37 @@ def strip_for_dfire(
     dest: Union[str, Path],
     remove_hydrogens: bool = True,
     remove_oxt: bool = True,
+    remove_nonstandard: bool = True,
 ) -> dict:
     """
     Write ``source`` to ``dest`` with the atoms DFIRE cannot score removed.
 
-    LightDock's default DFIRE scoring function aborts the whole run on two
-    kinds of atom, reporting both as "DFIRE only supports standard aminoacids
-    without hydrogens":
+    LightDock's default DFIRE scoring function aborts the whole run on atoms it
+    reports as "DFIRE only supports standard aminoacids without hydrogens":
 
     * **hydrogens** -- which rules out most real inputs: MD snapshots, NMR
       models, and anything Rosetta builds all carry explicit hydrogens;
-    * **OXT**, the second C-terminal carboxyl oxygen, which Rosetta adds.
+    * **OXT**, the second C-terminal carboxyl oxygen, which Rosetta adds;
+    * **non-standard residues** -- ions (e.g. ``MG``), ligands/nucleotides
+      (e.g. ``ANP``) and water (``HOH``). These are extremely common in RCSB
+      structures (a metal in the active site, a bound cofactor), and a single
+      one aborts the whole docking run with ``NotSupportedInScoringError``.
 
-    LightDock offers ``--noh`` and ``--noxt`` for this, but ``--noh`` misses
-    numeric-prefixed hydrogen names (``1H``, ``2H``) on N-terminal amines, so
-    the run still aborts. Stripping here is reliable.
+    LightDock offers ``--noh`` and ``--noxt`` but no flag that drops arbitrary
+    heteroatoms, and ``--noh`` even misses numeric-prefixed hydrogen names
+    (``1H``, ``2H``). Stripping here is reliable.
 
     Only the engine's working copy is stripped -- the prepared receptor and
-    peptide artifacts keep every atom, since Rosetta refinement wants the
-    hydrogens (and rebuilds any that are missing).
+    peptide artifacts keep every atom (ligand context included), since Rosetta
+    refinement wants the hydrogens (and rebuilds any that are missing).
+
+    ANISOU (anisotropic B-factor) records are dropped: they carry no coordinates
+    the engine needs and would otherwise leave stale metadata for removed atoms.
 
     Atom serials are renumbered so the output stays contiguous.
 
     Returns a dict with ``kept``, ``removed``, ``removed_hydrogens``,
-    ``removed_oxt`` and ``total``.
+    ``removed_oxt``, ``removed_nonstandard`` and ``total``.
     """
     source = Path(source)
     dest = Path(dest)
@@ -256,13 +273,22 @@ def strip_for_dfire(
     kept = 0
     removed_hydrogens = 0
     removed_oxt = 0
+    removed_nonstandard = 0
     serial = 0
 
     for line in source.read_text().splitlines(keepends=True):
+        # ANISOU records are per-atom metadata, not coordinates; the engine does
+        # not need them and keeping them for removed atoms would be stale.
+        if line.startswith("ANISOU"):
+            continue
+
         if not _is_coord_record(line):
             out.append(line)
             continue
 
+        if remove_nonstandard and line[_RES_NAME].strip().upper() not in _STANDARD_AA_3:
+            removed_nonstandard += 1
+            continue
         if remove_hydrogens and is_hydrogen(line):
             removed_hydrogens += 1
             continue
@@ -278,12 +304,13 @@ def strip_for_dfire(
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text("".join(out))
 
-    removed = removed_hydrogens + removed_oxt
+    removed = removed_hydrogens + removed_oxt + removed_nonstandard
     return {
         "kept": kept,
         "removed": removed,
         "removed_hydrogens": removed_hydrogens,
         "removed_oxt": removed_oxt,
+        "removed_nonstandard": removed_nonstandard,
         "total": kept + removed,
     }
 
