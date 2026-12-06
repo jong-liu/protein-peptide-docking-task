@@ -16,7 +16,8 @@ const LS = {
 };
 
 // ── API Configuration ─────────────────────────────────
-const DEFAULT_API_BASE = "http://localhost:5000";
+// Permanent public endpoint: cloudflared named tunnel -> local server :5000.
+const DEFAULT_API_BASE = "https://ppdock.biobug.ai";
 
 function apiBase() {
   const stored = LS.get("ppdock_api_base", DEFAULT_API_BASE);
