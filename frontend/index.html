@@ -130,14 +130,17 @@
           <fieldset>
             <legend>Docking 配置</legend>
             <div class="row">
-              <label>Swarms
-                <input id="swarms" type="number" min="1" value="10" />
+              <label title="搜尋廣度：在 receptor 表面撒幾個起始搜尋點（swarm），越多覆蓋越廣。⚠️ 指定下方結合位點時此值會被忽略，改為每個受限殘基周圍放 swarm。">Swarms
+                <input id="swarms" type="number" min="1" value="10"
+                  title="搜尋廣度：在 receptor 表面撒幾個起始搜尋點（swarm），越多覆蓋越廣。⚠️ 指定下方結合位點時此值會被忽略，改為每個受限殘基周圍放 swarm。" />
               </label>
-              <label>Glowworms/Swarm
-                <input id="glowworms" type="number" min="1" value="5" />
+              <label title="搜尋密度：每個 swarm 內的候選 pose（螢火蟲 glowworm）數，越多局部搜得越細。">Glowworms/Swarm
+                <input id="glowworms" type="number" min="1" value="5"
+                  title="搜尋密度：每個 swarm 內的候選 pose（螢火蟲 glowworm）數，越多局部搜得越細。" />
               </label>
-              <label>Steps
-                <input id="steps" type="number" min="1" value="100" />
+              <label title="搜尋深度：每個 swarm 的 GSO 最佳化迭代步數，越多越收斂。計算量 ≈ Swarms × Glowworms × Steps。">Steps
+                <input id="steps" type="number" min="1" value="100"
+                  title="搜尋深度：每個 swarm 的 GSO 最佳化迭代步數，越多越收斂。計算量 ≈ Swarms × Glowworms × Steps。" />
               </label>
             </div>
           </fieldset>
