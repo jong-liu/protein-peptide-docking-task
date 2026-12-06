@@ -75,7 +75,21 @@
           <!-- Receptor Input -->
           <fieldset>
             <legend>Receptor (Protein · Chain A)</legend>
-            <div id="receptor-pdb-input">
+            <div class="input-group">
+              <button type="button" class="seg active" data-mode="receptor-id">PDB ID</button>
+              <button type="button" class="seg" data-mode="receptor-pdb">Upload .pdb</button>
+            </div>
+            <div id="receptor-id-input">
+              <label>PDB ID
+                <input id="receptorPdbId" type="text" maxlength="4" placeholder="E.g. 1HPV" />
+              </label>
+              <small class="muted">
+                RCSB Protein Data Bank identifier. The structure is fetched from RCSB and
+                preprocessed server-side (heteroatoms/waters removed, missing atoms rebuilt)
+                to produce the receptor before docking.
+              </small>
+            </div>
+            <div id="receptor-pdb-input" hidden>
               <label>PDB file
                 <input id="receptorFile" type="file" accept=".pdb" />
               </label>

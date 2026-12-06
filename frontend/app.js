@@ -324,6 +324,37 @@ async function uploadStructure(blob, filename) {
   return data; // { path, filename, size_bytes, atom_records }
 }
 
+/**
+ * Fetch a receptor by RCSB PDB ID.
+ *
+ * The server downloads the structure from RCSB and stores it, so the job
+ * references a server-side path exactly as it does for an upload. The pipeline's
+ * Preparation stage then preprocesses it (strip heteroatoms/waters, rebuild
+ * missing atoms) before docking. Returns the same shape as
+ * resolveStructureInput, including the chains the server detected.
+ */
+async function fetchReceptorById(pdbId) {
+  const headers = { "Content-Type": "application/json" };
+  if (token()) headers["Authorization"] = `Bearer ${token()}`;
+
+  const res = await fetch(apiBase() + "/api/fetch-pdb", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ pdb_id: pdbId }),
+  });
+
+  if (res.status === 401) {
+    doLogout();
+    throw new Error("Session expired, please sign in again");
+  }
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `PDB fetch failed (HTTP ${res.status})`);
+  }
+  return { spec: { source: "pdb", path: data.path }, info: data, chains: data.chains || [] };
+}
+
 /** Upload whichever of (file picker, pasted text) the user supplied. */
 async function resolveStructureInput({ fileEl, label }) {
   const file = fileEl?.files?.[0];
@@ -466,14 +497,25 @@ $("submitBtn")?.addEventListener("click", async () => {
 async function buildJobSpec() {
   const notes = [];
 
-  // Receptor: PDB only. Receptor-from-sequence is not offered, because the
+  // Receptor: either an RCSB PDB ID (fetched + preprocessed server-side) or an
+  // uploaded PDB file. Receptor-from-sequence is not offered, because the
   // pipeline has no structure-prediction step to fold a sequence with — the
   // server rejects such a job outright.
-  const receptor = await resolveStructureInput({
-    fileEl: $("receptorFile"),
-    label: "Receptor",
-  });
-  notes.push(`Receptor: ${receptor.info.filename} (${receptor.info.atom_records} atoms)`);
+  let receptor;
+  if (!$("receptor-id-input").hidden) {
+    const pdbId = $("receptorPdbId").value.trim().toUpperCase();
+    if (!/^[0-9A-Z]{4}$/.test(pdbId)) {
+      throw new Error("Please enter a valid 4-character PDB ID (e.g. 1HPV)");
+    }
+    receptor = await fetchReceptorById(pdbId);
+    notes.push(`Receptor: PDB ${pdbId} fetched from RCSB (${receptor.info.atom_records} atoms)`);
+  } else {
+    receptor = await resolveStructureInput({
+      fileEl: $("receptorFile"),
+      label: "Receptor",
+    });
+    notes.push(`Receptor: ${receptor.info.filename} (${receptor.info.atom_records} atoms)`);
+  }
 
   // Peptide: either a sequence, which the server builds into an extended
   // conformer with PyRosetta, or an uploaded PDB.

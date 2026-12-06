@@ -5,6 +5,7 @@ Endpoints:
 - POST /api/login              → Authenticate user
 - POST /api/register           → Register new user (pending approval)
 - POST /api/upload            → Upload a PDB structure, returns a usable path
+- POST /api/fetch-pdb         → Fetch a receptor by RCSB PDB ID, returns a usable path
 - POST /api/jobs              → Submit new docking job
 - GET  /api/jobs              → List user's jobs
 - GET  /api/jobs/<id>         → Get job status
@@ -23,6 +24,9 @@ Frontend:
 import json
 import logging
 import os
+import re
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from flask import Flask, jsonify, request
@@ -360,6 +364,95 @@ def upload_structure():
         return jsonify({"error": str(e)}), 400
     except Exception as e:
         logger.error(f"Upload error: {e}")
+        return jsonify({"error": "Internal server error"}), 500
+
+
+# RCSB assigns 4-character IDs (a digit followed by three alphanumerics in the
+# classic scheme). We accept any 4-char alphanumeric and normalise to upper-case.
+_PDB_ID_RE = re.compile(r"^[0-9A-Za-z]{4}$")
+_RCSB_DOWNLOAD_URL = "https://files.rcsb.org/download/{pdb_id}.pdb"
+
+
+def _detect_chains(pdb_text: str) -> list[str]:
+    """Chain IDs present in a PDB (column 22 of ATOM/HETATM records)."""
+    seen = []
+    for line in pdb_text.splitlines():
+        if line.startswith(("ATOM", "HETATM")) and len(line) > 21:
+            c = line[21].strip()
+            if c and c not in seen:
+                seen.append(c)
+    return seen
+
+
+@app.route("/api/fetch-pdb", methods=["POST"])
+@require_auth
+def fetch_pdb():
+    """
+    Fetch a receptor structure from RCSB by PDB ID and store it as an upload.
+
+    Lets the user give an identifier (e.g. ``1HPV``) instead of uploading a
+    file. The raw coordinates are downloaded server-side and stored exactly like
+    an upload; the pipeline's Preparation stage then normalises them (PDBFixer:
+    strip heteroatoms/waters, add missing atoms) to produce the receptor
+    structure used for docking. Response mirrors ``/api/upload`` plus a
+    ``chains`` list so the client can resolve the receptor chain.
+    """
+    try:
+        user = request.user
+        body = request.get_json(silent=True) or {}
+        raw_id = str(body.get("pdb_id", "")).strip()
+
+        if not _PDB_ID_RE.match(raw_id):
+            return jsonify(
+                {"error": f"Invalid PDB ID '{raw_id}'; expected 4 alphanumeric characters (e.g. 1HPV)"}
+            ), 400
+
+        pdb_id = raw_id.upper()
+        url = _RCSB_DOWNLOAD_URL.format(pdb_id=pdb_id)
+
+        # Do not expose user identity to RCSB; a generic client name is enough.
+        req = urllib.request.Request(url, headers={"User-Agent": "ppdock/1.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = resp.read(MAX_UPLOAD_BYTES + 1)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return jsonify(
+                    {"error": f"PDB ID '{pdb_id}' was not found in RCSB"}
+                ), 404
+            logger.error(f"RCSB fetch failed for {pdb_id}: HTTP {e.code}")
+            return jsonify({"error": f"RCSB returned HTTP {e.code} for '{pdb_id}'"}), 502
+        except urllib.error.URLError as e:
+            logger.error(f"RCSB fetch failed for {pdb_id}: {e.reason}")
+            return jsonify({"error": "Could not reach RCSB to download the structure"}), 502
+
+        # store_upload re-validates (coordinates present, size limit) and confines
+        # the file to the per-user upload directory.
+        stored = store_upload(DATA_DIR, user["user_id"], f"{pdb_id}.pdb", data)
+        text = stored.read_text()
+        atom_records = sum(
+            1 for line in text.splitlines() if line.startswith(("ATOM", "HETATM"))
+        )
+        logger.info(
+            f"Fetched {pdb_id} from RCSB for {user['username']}: "
+            f"{stored.name} ({len(data)} bytes, {atom_records} atom records)"
+        )
+
+        return jsonify(
+            {
+                "path": str(stored),
+                "filename": stored.name,
+                "pdb_id": pdb_id,
+                "size_bytes": len(data),
+                "atom_records": atom_records,
+                "chains": _detect_chains(text),
+            }
+        ), 201
+
+    except UploadError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        logger.error(f"fetch-pdb error: {e}")
         return jsonify({"error": "Internal server error"}), 500
 
 
