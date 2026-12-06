@@ -1,6 +1,11 @@
-Flask==3.0.0
-Flask-CORS==4.0.0
-PyJWT==2.8.1
-Werkzeug==3.0.1
-python-dotenv==1.0.0
-pydantic==2.5.0
+# Backend (Flask API) runtime dependencies.
+# Lower bounds, not exact pins: the deployed .venv already runs newer versions
+# (Flask 3.1.x, PyJWT 2.15.x, …) and the previous exact pin PyJWT==2.8.1 did
+# not exist on PyPI, which broke CI. Lower bounds keep a known-good floor while
+# staying installable.
+Flask>=3.0.0
+Flask-CORS>=4.0.0
+PyJWT>=2.8.0
+Werkzeug>=3.0.1
+python-dotenv>=1.0.0
+pydantic>=2.5.0
