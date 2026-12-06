@@ -75,16 +75,10 @@
           <!-- Receptor Input -->
           <fieldset>
             <legend>Receptor (蛋白質 - Chain A)</legend>
-            <div class="input-group">
-              <button type="button" class="seg active" data-mode="receptor-pdb">上傳 PDB</button>
-              <button type="button" class="seg" disabled title="本 pipeline 沒有結構預測步驟，無法從序列折疊出 receptor 結構">輸入序列（不支援）</button>
-            </div>
             <div id="receptor-pdb-input">
               <label>PDB 文件
                 <input id="receptorFile" type="file" accept=".pdb" />
               </label>
-              <small class="muted">或直接貼上 PDB 內容（兩者皆可，檔案優先）</small>
-              <textarea id="receptorPdb" rows="4" placeholder="ATOM      1  N   MET A   1..."></textarea>
             </div>
             <input id="receptorChain" type="text" value="A" placeholder="Chain ID (default: A)" />
           </fieldset>
@@ -107,8 +101,6 @@
               <label>PDB 文件
                 <input id="peptideFile" type="file" accept=".pdb" />
               </label>
-              <small class="muted">或直接貼上 PDB 內容</small>
-              <textarea id="peptidePdb" rows="4" placeholder="ATOM      1  N   LEU B   1..."></textarea>
             </div>
             <div id="peptide-csv-input" hidden>
               <label>CSV 文件（name,peptide）

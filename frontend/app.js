@@ -325,22 +325,13 @@ async function uploadStructure(blob, filename) {
 }
 
 /** Upload whichever of (file picker, pasted text) the user supplied. */
-async function resolveStructureInput({ fileEl, textEl, label }) {
+async function resolveStructureInput({ fileEl, label }) {
   const file = fileEl?.files?.[0];
-  if (file) {
-    const text = await file.text();
-    const info = await uploadStructure(file, file.name);
-    return { spec: { source: "pdb", path: info.path }, info, chains: detectChains(text) };
-  }
+  if (!file) throw new Error(`請上傳 ${label} 的 PDB 檔案`);
 
-  const pasted = textEl?.value.trim();
-  if (pasted) {
-    const blob = new Blob([pasted], { type: "chemical/x-pdb" });
-    const info = await uploadStructure(blob, `${label}.pdb`);
-    return { spec: { source: "pdb", path: info.path }, info, chains: detectChains(pasted) };
-  }
-
-  throw new Error(`請上傳或貼上 ${label} 的 PDB`);
+  const text = await file.text();
+  const info = await uploadStructure(file, file.name);
+  return { spec: { source: "pdb", path: info.path }, info, chains: detectChains(text) };
 }
 
 /**
@@ -480,7 +471,6 @@ async function buildJobSpec() {
   // server rejects such a job outright.
   const receptor = await resolveStructureInput({
     fileEl: $("receptorFile"),
-    textEl: $("receptorPdb"),
     label: "Receptor",
   });
   notes.push(`Receptor: ${receptor.info.filename} (${receptor.info.atom_records} atoms)`);
@@ -512,7 +502,6 @@ async function buildJobSpec() {
   } else if (!$("peptide-pdb-input").hidden) {
     peptide = await resolveStructureInput({
       fileEl: $("peptideFile"),
-      textEl: $("peptidePdb"),
       label: "Peptide",
     });
     const resolved = resolveUploadedChain({
