@@ -135,6 +135,9 @@ $("loginBtn")?.addEventListener("click", async () => {
   const user = $("loginUser").value.trim();
   const pass = $("loginPass").value;
 
+  // Clear any stale banner (e.g. "會話已過期") from a previous attempt.
+  setText($("loginError"), "");
+
   if (!user || !pass) {
     setText($("loginError"), "請輸入帳號和密碼");
     return;

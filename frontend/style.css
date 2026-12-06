@@ -1,5 +1,14 @@
 /* Protein-Peptide Docking Platform — Styles */
 
+/* The `hidden` attribute must always win. Author rules like
+   `.overlay { display: flex }` have higher priority than the UA
+   `[hidden] { display:none }`, so toggling `el.hidden = true` on such an
+   element does nothing — this is why the login overlay used to stay on screen
+   after a successful login. `!important` guarantees hide()/show() work. */
+[hidden] {
+  display: none !important;
+}
+
 :root {
   --primary: #2563eb;
   --primary-dark: #1e40af;
