@@ -331,13 +331,33 @@ $("receptorFile")?.addEventListener("change", async () => {
   }
 });
 
+// Preview the peptide CSV: show how many valid peptides were parsed.
+$("peptideCsv")?.addEventListener("change", async () => {
+  const file = $("peptideCsv").files?.[0];
+  const preview = $("csvPreview");
+  if (!preview) return;
+  if (!file) {
+    setText(preview, "");
+    return;
+  }
+  try {
+    const rows = parsePeptideCsv(await file.text());
+    rows.forEach((r) => validatePeptideSeq(r.sequence, `Peptide "${r.name}"`));
+    setText(
+      preview,
+      `✓ ${rows.length} peptide(s) parsed: ${rows.slice(0, 3).map((r) => r.name).join(", ")}` +
+        (rows.length > 3 ? ", …" : "")
+    );
+    preview.className = "muted";
+  } catch (e) {
+    setText(preview, `❌ ${e.message}`);
+    preview.className = "error";
+  }
+});
+
 // ── Structure Upload ──────────────────────────────────
 
 const STANDARD_AA = "ACDEFGHIKLMNPQRSTVWY";
-
-// What the last submission actually uploaded and sent. Surfaced in the submit
-// confirmation so the user can verify it rather than trusting the form.
-let lastSubmitNotes = [];
 
 // Caches the last receptor fetched by PDB ID, so clicking "Load chains" (to
 // populate the chain picker) and then submitting does not fetch RCSB twice.
@@ -534,51 +554,20 @@ function intField(id, fallback) {
   return Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
-// Submit job
-$("submitBtn")?.addEventListener("click", async () => {
-  try {
-    $("submitBtn").disabled = true;
-    $("submitBtn").textContent = "Uploading structures…";
-    setHtml($("submitInfo"), "");
-    $("submitInfo").className = "info";
+const MAX_BATCH_PEPTIDES = 50;
 
-    // Uploads happen inside buildJobSpec, so this must be awaited.
-    const jobSpec = await buildJobSpec();
-
-    $("submitBtn").textContent = "Submitting…";
-
-    const data = await api("/api/jobs", {
-      method: "POST",
-      body: JSON.stringify(jobSpec),
-    });
-
-    setHtml(
-      $("submitInfo"),
-      `✅ Job submitted. Job ID: <code>${data.job_id}</code><br>` +
-        lastSubmitNotes.map((n) => `<small>· ${n}</small>`).join("<br>") +
-        `<br><small>Check progress in Job History.</small>`
-    );
-    $("submitInfo").className = "info success";
-
-    // Refresh jobs list
-    setTimeout(() => refreshJobs(), 1000);
-  } catch (e) {
-    setHtml($("submitInfo"), `❌ ${e.message}`);
-    $("submitInfo").className = "info error";
-  } finally {
-    $("submitBtn").disabled = false;
-    $("submitBtn").textContent = "Submit job";
-  }
-});
-
-async function buildJobSpec() {
+/**
+ * Resolve the shared receptor (PDB ID fetch or upload) once, isolate the chosen
+ * chain and return the job-spec receptor block plus human-readable notes.
+ * Used by both single and batch submission.
+ *
+ * Receptor-from-sequence is not offered: the pipeline has no structure-
+ * prediction step to fold a sequence with, so the server rejects such a job.
+ */
+async function resolveReceptor() {
   const notes = [];
-
-  // Receptor: either an RCSB PDB ID (fetched + preprocessed server-side) or an
-  // uploaded PDB file. Receptor-from-sequence is not offered, because the
-  // pipeline has no structure-prediction step to fold a sequence with — the
-  // server rejects such a job outright.
   let receptor;
+
   if (!$("receptor-id-input").hidden) {
     const pdbId = $("receptorPdbId").value.trim().toUpperCase();
     if (!/^[0-9A-Z]{4}$/.test(pdbId)) {
@@ -613,91 +602,194 @@ async function buildJobSpec() {
     notes.push(`Receptor: ${receptor.info.filename} (${receptor.info.atom_records} atoms)`);
   }
 
-  // Peptide: either a sequence, which the server builds into an extended
-  // conformer with PyRosetta, or an uploaded PDB.
-  let peptide;
-  let peptideChain;
-  if (!$("peptide-seq-input").hidden) {
-    const seq = $("peptideSeq").value.trim().toUpperCase().replace(/\s+/g, "");
-    if (!seq) throw new Error("Please enter a peptide sequence");
-
-    const invalid = [...new Set([...seq].filter((c) => !STANDARD_AA.includes(c)))];
-    if (invalid.length) {
-      throw new Error(
-        `Peptide sequence contains non-standard residue codes: ${invalid.join("")}` +
-          ` (only the 20 standard amino acids are accepted: ${STANDARD_AA})`
-      );
-    }
-    if (seq.length > 100) {
-      throw new Error(`Peptide sequence is ${seq.length} residues, over the 100 limit; please upload a PDB instead`);
-    }
-
-    peptide = { spec: { source: "sequence", sequence: seq } };
-    // Sequence mode: the server builds the peptide on this chain, so the field
-    // value (default "B") is a target, not something that must already exist.
-    peptideChain = $("peptideChain").value.trim() || "B";
-    notes.push(`Peptide: ${seq} (${seq.length} residues, extended conformer built server-side, chain ${peptideChain})`);
-  } else if (!$("peptide-pdb-input").hidden) {
-    peptide = await resolveStructureInput({
-      fileEl: $("peptideFile"),
-      label: "Peptide",
-    });
-    const resolved = resolveUploadedChain({
-      userValue: $("peptideChain").value,
-      fallback: "B",
-      chains: peptide.chains,
-      label: "Peptide",
-    });
-    peptideChain = resolved.chain;
-    if (resolved.note) notes.push(`⚠️ ${resolved.note}`);
-    notes.push(`Peptide: ${peptide.info.filename} (${peptide.info.atom_records} atoms, chain ${peptideChain})`);
-  } else {
-    throw new Error("Please choose a peptide input mode");
-  }
-
-  // Receptor is always an uploaded PDB — resolve its chain the same way.
-  const receptorChainResolved = resolveUploadedChain({
+  const chainResolved = resolveUploadedChain({
     userValue: $("receptorChain").value,
     fallback: "A",
     chains: receptor.chains,
     label: "Receptor",
   });
-  if (receptorChainResolved.note) notes.push(`⚠️ ${receptorChainResolved.note}`);
-  notes.push(`Receptor chain: ${receptorChainResolved.chain} → isolated and used as Chain A`);
+  if (chainResolved.note) notes.push(`⚠️ ${chainResolved.note}`);
+  notes.push(`Receptor chain: ${chainResolved.chain} → isolated and used as Chain A`);
 
-  const spec = {
-    receptor: {
-      ...receptor.spec,
-      chain: receptorChainResolved.chain,
-    },
-    peptide: {
-      ...peptide.spec,
-      chain: peptideChain,
-    },
+  return { spec: { ...receptor.spec, chain: chainResolved.chain }, notes };
+}
+
+/** Docking/filtering/refinement/output config + optional binding-site block. */
+function buildConfig() {
+  const notes = [];
+  const config = {
     docking: {
       swarms: intField("swarms", 10),
       glowworms: intField("glowworms", 5),
       steps: intField("steps", 100),
     },
-    filtering: {
-      retain_poses: intField("retainPoses", 10),
-    },
-    refinement: {
-      decoys_per_pose: intField("decoysPerPose", 1),
-    },
-    output: {
-      top_complexes: intField("topComplexes", 9),
-    },
+    filtering: { retain_poses: intField("retainPoses", 10) },
+    refinement: { decoys_per_pose: intField("decoysPerPose", 1) },
+    output: { top_complexes: intField("topComplexes", 9) },
   };
 
   const constraint = $("bindingSite").value.trim();
   if (constraint) {
-    spec.binding_site_residues = parseBindingSite(constraint);
-    notes.push(`Binding site: ${spec.binding_site_residues.length} residues`);
+    config.binding_site_residues = parseBindingSite(constraint);
+    notes.push(`Binding site: ${config.binding_site_residues.length} residues`);
+  }
+  return { config, notes };
+}
+
+/** Validate and normalise a single peptide sequence. */
+function validatePeptideSeq(raw, label = "Peptide") {
+  const seq = (raw || "").trim().toUpperCase().replace(/\s+/g, "");
+  if (!seq) throw new Error(`${label}: empty sequence`);
+
+  const invalid = [...new Set([...seq].filter((c) => !STANDARD_AA.includes(c)))];
+  if (invalid.length) {
+    throw new Error(
+      `${label}: non-standard residue codes "${invalid.join("")}" ` +
+        `(only the 20 standard amino acids are accepted: ${STANDARD_AA})`
+    );
+  }
+  if (seq.length > 100) {
+    throw new Error(`${label}: ${seq.length} residues, over the 100-residue limit`);
+  }
+  return seq;
+}
+
+/**
+ * Parse a peptide CSV into [{name, sequence}]. Each row is "name,sequence"
+ * (comma or tab); a single-column row is accepted and auto-named. A leading
+ * header row (name/sequence) is skipped. Enforces the batch size cap.
+ */
+function parsePeptideCsv(text) {
+  const rows = [];
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+
+  lines.forEach((line, i) => {
+    const parts = line.split(/[,\t]/).map((p) => p.trim());
+    let name, sequence;
+    if (parts.length >= 2) {
+      [name, sequence] = parts;
+    } else {
+      name = `peptide_${rows.length + 1}`;
+      sequence = parts[0];
+    }
+    // Skip an optional header row.
+    if (i === 0 && /^(name|id)$/i.test(name) && /^(seq|sequence|peptide)$/i.test(sequence)) {
+      return;
+    }
+    rows.push({ name: name || `peptide_${rows.length + 1}`, sequence });
+  });
+
+  if (!rows.length) throw new Error("No peptide rows found in the CSV");
+  if (rows.length > MAX_BATCH_PEPTIDES) {
+    throw new Error(`CSV has ${rows.length} peptides; the limit is ${MAX_BATCH_PEPTIDES}`);
+  }
+  return rows;
+}
+
+// Submit job(s)
+$("submitBtn")?.addEventListener("click", async () => {
+  const batchMode = !$("peptide-csv-input").hidden;
+  try {
+    $("submitBtn").disabled = true;
+    setHtml($("submitInfo"), "");
+    $("submitInfo").className = "info";
+    if (batchMode) {
+      await submitBatch();
+    } else {
+      await submitSingle();
+    }
+    setTimeout(() => refreshJobs(), 1000);
+  } catch (e) {
+    setHtml($("submitInfo"), `❌ ${e.message}`);
+    $("submitInfo").className = "info error";
+  } finally {
+    $("submitBtn").disabled = false;
+    $("submitBtn").textContent = "Submit job";
+  }
+});
+
+/** Single peptide (sequence) against the receptor. */
+async function submitSingle() {
+  $("submitBtn").textContent = "Uploading structures…";
+  const receptor = await resolveReceptor();
+  const seq = validatePeptideSeq($("peptideSeq").value, "Peptide");
+  const peptideChain = $("peptideChain").value.trim() || "B";
+  const { config, notes: cfgNotes } = buildConfig();
+
+  const spec = {
+    receptor: receptor.spec,
+    peptide: { source: "sequence", sequence: seq, chain: peptideChain },
+    ...config,
+  };
+
+  const notes = [
+    ...receptor.notes,
+    `Peptide: ${seq} (${seq.length} residues, extended conformer built server-side, chain ${peptideChain})`,
+    ...cfgNotes,
+  ];
+
+  $("submitBtn").textContent = "Submitting…";
+  const data = await api("/api/jobs", { method: "POST", body: JSON.stringify(spec) });
+
+  setHtml(
+    $("submitInfo"),
+    `✅ Job submitted. Job ID: <code>${data.job_id}</code><br>` +
+      notes.map((n) => `<small>· ${n}</small>`).join("<br>") +
+      `<br><small>Check progress in Job History.</small>`
+  );
+  $("submitInfo").className = "info success";
+}
+
+/** Multiple peptides from a CSV — one docking job per row, shared receptor. */
+async function submitBatch() {
+  const file = $("peptideCsv").files?.[0];
+  if (!file) throw new Error("Please choose a CSV file of peptides");
+
+  const rows = parsePeptideCsv(await file.text());
+  // Validate every sequence up front so a bad row fails before any job starts.
+  const peptides = rows.map((r) => ({
+    name: r.name,
+    sequence: validatePeptideSeq(r.sequence, `Peptide "${r.name}"`),
+  }));
+
+  const peptideChain = $("peptideChain").value.trim() || "B";
+
+  $("submitBtn").textContent = "Resolving receptor…";
+  const receptor = await resolveReceptor();
+  const { config, notes: cfgNotes } = buildConfig();
+
+  const results = [];
+  for (let i = 0; i < peptides.length; i++) {
+    const p = peptides[i];
+    $("submitBtn").textContent = `Submitting ${i + 1}/${peptides.length}…`;
+    const spec = {
+      receptor: receptor.spec,
+      peptide: { source: "sequence", sequence: p.sequence, chain: peptideChain },
+      ...config,
+    };
+    try {
+      const data = await api("/api/jobs", { method: "POST", body: JSON.stringify(spec) });
+      results.push({ name: p.name, job_id: data.job_id, ok: true });
+    } catch (e) {
+      results.push({ name: p.name, error: e.message, ok: false });
+    }
   }
 
-  lastSubmitNotes = notes;
-  return spec;
+  const ok = results.filter((r) => r.ok);
+  const failed = results.filter((r) => !r.ok);
+
+  setHtml(
+    $("submitInfo"),
+    `✅ Submitted ${ok.length}/${peptides.length} peptide job(s) against the same receptor.<br>` +
+      [...receptor.notes, ...cfgNotes].map((n) => `<small>· ${n}</small>`).join("<br>") +
+      "<br>" +
+      ok.map((r) => `<small>· ${r.name}: <code>${r.job_id}</code></small>`).join("<br>") +
+      (failed.length
+        ? "<br>" + failed.map((r) => `<small>❌ ${r.name}: ${r.error}</small>`).join("<br>")
+        : "") +
+      `<br><small>Jobs run a few at a time; track them in Job History.</small>`
+  );
+  $("submitInfo").className = failed.length ? "info" : "info success";
 }
 
 // ── Jobs List ─────────────────────────────────────────

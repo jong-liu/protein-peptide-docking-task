@@ -151,6 +151,21 @@ code {
   border-radius: 4px;
 }
 
+/* CSV / code example block — light surface, never a black background. */
+.code-sample {
+  margin: 6px 0 2px;
+  padding: 10px 12px;
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre;
+  overflow-x: auto;
+}
+
 .container {
   max-width: 920px;
   margin: 0 auto;

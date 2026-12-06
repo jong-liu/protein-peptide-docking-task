@@ -112,8 +112,7 @@
             <legend>Peptide (Chain B)</legend>
             <div class="input-group">
               <button type="button" class="seg active" data-mode="peptide-seq">Enter sequence</button>
-              <button type="button" class="seg" data-mode="peptide-pdb">Upload PDB</button>
-              <button type="button" class="seg" disabled title="The job contract is one peptide per job; batch submission is not implemented yet">Batch CSV (not implemented)</button>
+              <button type="button" class="seg" data-mode="peptide-csv">Multiple Peptides (CSV)</button>
             </div>
             <div id="peptide-seq-input">
               <label>Peptide sequence
@@ -121,15 +120,19 @@
               </label>
               <small class="muted">The server builds an extended backbone conformer with PyRosetta as the docking starting point.</small>
             </div>
-            <div id="peptide-pdb-input" hidden>
-              <label>PDB file
-                <input id="peptideFile" type="file" accept=".pdb" />
-              </label>
-            </div>
             <div id="peptide-csv-input" hidden>
-              <label>CSV file (name,peptide)
-                <input id="peptideCsv" type="file" accept=".csv" />
+              <label>CSV file
+                <input id="peptideCsv" type="file" accept=".csv,.txt" />
               </label>
+              <small class="muted">
+                Batch up to 50 peptides. One docking job is created per row, all run against the
+                same receptor. Each sequence must use the 20 standard amino acids and be ≤100 residues.
+              </small>
+              <small class="muted">CSV format — one peptide per line, <code>name,sequence</code> (a header row is optional):</small>
+              <pre class="code-sample">name,sequence
+pep1,RPKLGYAA
+pep2,ACDEFGHIKL
+pep3,GWWRLALKGA</pre>
               <div id="csvPreview" class="muted"></div>
             </div>
             <input id="peptideChain" type="text" value="B" placeholder="Chain ID (default: B)" />

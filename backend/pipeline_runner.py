@@ -7,6 +7,8 @@ Supports subprocess, SLURM, and GitHub Actions modes.
 
 import json
 import logging
+import os
+import queue
 import subprocess
 import threading
 from pathlib import Path
@@ -28,6 +30,7 @@ class PipelineRunner:
         jobs_dir: str,
         results_dir: str,
         job_callback=None,
+        max_concurrent: Optional[int] = None,
     ):
         """
         Initialize runner.
@@ -36,6 +39,10 @@ class PipelineRunner:
             jobs_dir: Directory containing job spec JSONs
             results_dir: Directory for output results
             job_callback: Callback function(job_id, status, error) for status updates
+            max_concurrent: Max docking jobs running at once. Defaults to the
+                MAX_CONCURRENT_JOBS env var, else 2. Each job drives CPU-heavy
+                LightDock + PyRosetta subprocesses, so a batch submission must be
+                bounded rather than spawning one thread per job.
         """
         self.jobs_dir = Path(jobs_dir)
         self.results_dir = Path(results_dir)
@@ -43,16 +50,53 @@ class PipelineRunner:
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
         self.results_dir.mkdir(parents=True, exist_ok=True)
 
+        if max_concurrent is None:
+            max_concurrent = int(os.environ.get("MAX_CONCURRENT_JOBS", "2"))
+        self.max_concurrent = max(1, max_concurrent)
+
+        # Background jobs are queued and drained by a fixed pool of workers, so
+        # submitting 50 peptides enqueues 50 jobs that run `max_concurrent` at a
+        # time (the rest stay "pending") instead of starting 50 threads at once.
+        self._queue: "queue.Queue[str]" = queue.Queue()
+        self._workers_started = False
+        self._workers_lock = threading.Lock()
+
+    def _ensure_workers(self) -> None:
+        """Start the worker pool once, lazily, on first background submission."""
+        with self._workers_lock:
+            if self._workers_started:
+                return
+            for i in range(self.max_concurrent):
+                t = threading.Thread(
+                    target=self._worker_loop,
+                    name=f"docking-worker-{i}",
+                    daemon=True,
+                )
+                t.start()
+            self._workers_started = True
+            logger.info(f"Started {self.max_concurrent} docking worker(s)")
+
+    def _worker_loop(self) -> None:
+        """Pull queued job IDs and run them one at a time per worker."""
+        while True:
+            job_id = self._queue.get()
+            try:
+                self._run_job_internal(job_id)
+            except Exception as e:  # pragma: no cover - defensive
+                logger.error(f"Worker crashed on job {job_id}: {e}", exc_info=True)
+            finally:
+                self._queue.task_done()
+
     def run_job(self, job_id: str, background: bool = True) -> bool:
         """
         Execute a docking job.
 
         Args:
             job_id: Job identifier
-            background: Run in background thread if True
+            background: Queue for a background worker if True; run inline if False
 
         Returns:
-            True if started successfully, False otherwise
+            True if started/queued successfully, False otherwise
         """
         job_path = self.jobs_dir / f"{job_id}.json"
         if not job_path.exists():
@@ -60,9 +104,8 @@ class PipelineRunner:
             return False
 
         if background:
-            thread = threading.Thread(target=self._run_job_internal, args=(job_id,))
-            thread.daemon = True
-            thread.start()
+            self._ensure_workers()
+            self._queue.put(job_id)
             return True
         else:
             return self._run_job_internal(job_id)
