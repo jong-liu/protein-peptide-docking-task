@@ -1,57 +1,57 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>🧬 Protein-Peptide Docking Platform</title>
+  <title>Protein-Peptide Docking Platform</title>
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
-  <!-- 登入遮罩 -->
+  <!-- Login overlay -->
   <div id="loginOverlay" class="overlay">
     <div class="login-box">
-      <h2>🧬 Protein-Peptide Docking</h2>
-      <p class="subtitle">蛋白質-肽段對接預測平臺</p>
+      <h2>Protein-Peptide Docking</h2>
+      <p class="subtitle">Protein-peptide docking prediction platform</p>
 
-      <!-- 登入視圖 -->
+      <!-- Login view -->
       <div id="loginView">
-        <label>帳號
+        <label>Username
           <input id="loginUser" type="text" placeholder="username" autocomplete="username" />
         </label>
-        <label>密碼
+        <label>Password
           <input id="loginPass" type="password" placeholder="password" autocomplete="current-password" />
         </label>
-        <button class="primary" id="loginBtn">登入</button>
+        <button class="primary" id="loginBtn">Sign in</button>
         <div class="error" id="loginError"></div>
-        <div class="footer">沒有帳號？ <a href="#" id="toRegister">註冊</a></div>
+        <div class="footer">No account? <a href="#" id="toRegister">Register</a></div>
       </div>
 
-      <!-- 註冊視圖 -->
+      <!-- Register view -->
       <div id="registerView" hidden>
-        <label>帳號
-          <input id="regUser" type="text" placeholder="3–20 字母/數字/底線" />
+        <label>Username
+          <input id="regUser" type="text" placeholder="3–20 letters / digits / underscore" />
         </label>
         <label>Email
           <input id="regEmail" type="email" placeholder="you@example.com" />
         </label>
-        <label>密碼
-          <input id="regPass" type="password" placeholder="至少 8 字元" />
+        <label>Password
+          <input id="regPass" type="password" placeholder="at least 8 characters" />
         </label>
-        <button class="primary" id="regBtn">送出註冊</button>
+        <button class="primary" id="regBtn">Submit registration</button>
         <div class="error" id="regError"></div>
-        <div class="footer"><a href="#" id="toLogin">← 返回登入</a></div>
+        <div class="footer"><a href="#" id="toLogin">← Back to sign in</a></div>
       </div>
 
     </div>
   </div>
 
-  <!-- 主應用 -->
+  <!-- Main app -->
   <div id="app" hidden>
     <header>
       <div class="container">
         <div class="row">
           <div>
-            <h1>🧬 Protein-Peptide Docking Platform</h1>
+            <h1>Protein-Peptide Docking Platform</h1>
             <p class="subtitle">Chain A = Protein · Chain B = Peptide</p>
           </div>
           <div id="userBadge"></div>
@@ -60,23 +60,23 @@
     </header>
 
     <main class="container">
-      <!-- 頂部導航 -->
+      <!-- Top navigation -->
       <nav class="tabs">
-        <button class="tab active" data-tab="submit">📝 提交任務</button>
-        <button class="tab" data-tab="jobs">📋 任務歷史</button>
-        <button class="tab" data-tab="admin" id="adminTab" hidden>👨‍💼 管理員</button>
+        <button class="tab active" data-tab="submit">Submit Job</button>
+        <button class="tab" data-tab="jobs">Job History</button>
+        <button class="tab" data-tab="admin" id="adminTab" hidden>Admin</button>
       </nav>
 
-      <!-- 1. 提交任務 -->
+      <!-- 1. Submit job -->
       <section id="submitTab" class="tab-content">
         <div class="card">
-          <h2>📝 提交新的 Docking 任務</h2>
+          <h2>Submit a New Docking Job</h2>
 
           <!-- Receptor Input -->
           <fieldset>
-            <legend>Receptor (蛋白質 - Chain A)</legend>
+            <legend>Receptor (Protein · Chain A)</legend>
             <div id="receptor-pdb-input">
-              <label>PDB 文件
+              <label>PDB file
                 <input id="receptorFile" type="file" accept=".pdb" />
               </label>
             </div>
@@ -85,25 +85,25 @@
 
           <!-- Peptide Input -->
           <fieldset>
-            <legend>Peptide (肽段 - Chain B)</legend>
+            <legend>Peptide (Chain B)</legend>
             <div class="input-group">
-              <button type="button" class="seg active" data-mode="peptide-seq">輸入序列</button>
-              <button type="button" class="seg" data-mode="peptide-pdb">上傳 PDB</button>
-              <button type="button" class="seg" disabled title="任務契約為一個任務一條 peptide；批量提交尚未實作">批量 CSV（未實作）</button>
+              <button type="button" class="seg active" data-mode="peptide-seq">Enter sequence</button>
+              <button type="button" class="seg" data-mode="peptide-pdb">Upload PDB</button>
+              <button type="button" class="seg" disabled title="The job contract is one peptide per job; batch submission is not implemented yet">Batch CSV (not implemented)</button>
             </div>
             <div id="peptide-seq-input">
-              <label>肽段序列
-                <input id="peptideSeq" type="text" placeholder="RPKLGYAA（單條肽段，≤100 殘基）" />
+              <label>Peptide sequence
+                <input id="peptideSeq" type="text" placeholder="RPKLGYAA (single peptide, ≤100 residues)" />
               </label>
-              <small class="muted">伺服器端以 PyRosetta 建延伸構型（extended backbone）作為 docking 起點</small>
+              <small class="muted">The server builds an extended backbone conformer with PyRosetta as the docking starting point.</small>
             </div>
             <div id="peptide-pdb-input" hidden>
-              <label>PDB 文件
+              <label>PDB file
                 <input id="peptideFile" type="file" accept=".pdb" />
               </label>
             </div>
             <div id="peptide-csv-input" hidden>
-              <label>CSV 文件（name,peptide）
+              <label>CSV file (name,peptide)
                 <input id="peptideCsv" type="file" accept=".csv" />
               </label>
               <div id="csvPreview" class="muted"></div>
@@ -113,92 +113,96 @@
 
           <!-- Binding Site Constraints -->
           <fieldset>
-            <legend>結合位點約束（選填）</legend>
-            <label>結合位點殘基（Chain A）
-              <input id="bindingSite" type="text" placeholder="A:152 或 A:120-140 或 A:152,A:156" />
+            <legend>Binding-site constraints (optional)</legend>
+            <label>Binding-site residues (Chain A)
+              <input id="bindingSite" type="text" placeholder="A:152 or A:120-140 or A:152,A:156" />
             </label>
             <small class="muted">
-              留空 = 無約束。格式為 <code>鏈:殘基編號</code>，範圍與逗號分隔皆可；
-              不接受 <code>A:Y45</code> 這類帶殘基字母的寫法（殘基名由結構自行查出）。
+              Leave empty for no constraint. Format is <code>chain:residue_number</code>; ranges and
+              comma-separated lists are accepted. Residue-letter forms like <code>A:Y45</code> are not
+              accepted (the residue name is looked up from the structure).
             </small>
             <small class="muted">
-              ⚠️ 指定結合位點時，LightDock 會忽略上方 Swarms 設定，改為每個受限殘基配置 swarm。
+              ⚠️ When binding-site residues are given, LightDock ignores the Swarms setting above and
+              places swarms around each restrained residue instead.
             </small>
           </fieldset>
 
           <!-- Docking Config -->
           <fieldset>
-            <legend>Docking 配置</legend>
+            <legend>Docking configuration</legend>
             <div class="row">
-              <label title="搜尋廣度：在 receptor 表面撒幾個起始搜尋點（swarm），越多覆蓋越廣。⚠️ 指定下方結合位點時此值會被忽略，改為每個受限殘基周圍放 swarm。">Swarms
+              <label title="Search breadth: how many starting search points (swarms) are placed on the receptor surface — more means wider coverage. ⚠️ Ignored when binding-site residues are given; swarms are then placed per restrained residue.">Swarms
                 <input id="swarms" type="number" min="1" value="10"
-                  title="搜尋廣度：在 receptor 表面撒幾個起始搜尋點（swarm），越多覆蓋越廣。⚠️ 指定下方結合位點時此值會被忽略，改為每個受限殘基周圍放 swarm。" />
+                  title="Search breadth: how many starting search points (swarms) are placed on the receptor surface — more means wider coverage. ⚠️ Ignored when binding-site residues are given; swarms are then placed per restrained residue." />
               </label>
-              <label title="搜尋密度：每個 swarm 內的候選 pose（螢火蟲 glowworm）數，越多局部搜得越細。">Glowworms/Swarm
+              <label title="Search density: number of candidate poses (glowworms) per swarm — more means a finer local search.">Glowworms/Swarm
                 <input id="glowworms" type="number" min="1" value="5"
-                  title="搜尋密度：每個 swarm 內的候選 pose（螢火蟲 glowworm）數，越多局部搜得越細。" />
+                  title="Search density: number of candidate poses (glowworms) per swarm — more means a finer local search." />
               </label>
-              <label title="搜尋深度：每個 swarm 的 GSO 最佳化迭代步數，越多越收斂。計算量 ≈ Swarms × Glowworms × Steps。">Steps
+              <label title="Search depth: number of GSO optimization steps per swarm — more means better convergence. Cost ≈ Swarms × Glowworms × Steps.">Steps
                 <input id="steps" type="number" min="1" value="100"
-                  title="搜尋深度：每個 swarm 的 GSO 最佳化迭代步數，越多越收斂。計算量 ≈ Swarms × Glowworms × Steps。" />
+                  title="Search depth: number of GSO optimization steps per swarm — more means better convergence. Cost ≈ Swarms × Glowworms × Steps." />
               </label>
             </div>
           </fieldset>
 
           <!-- Refinement Config -->
           <fieldset>
-            <legend>Refinement 配置（Rosetta FlexPepDock）</legend>
+            <legend>Refinement (Rosetta FlexPepDock)</legend>
             <div class="row">
-              <label>保留 poses 進入精修
+              <label>Poses to keep for refinement
                 <input id="retainPoses" type="number" min="1" max="500" value="10" />
               </label>
-              <label>每個 pose 的 decoys
+              <label>Decoys per pose
                 <input id="decoysPerPose" type="number" min="1" value="1" />
               </label>
             </div>
             <small class="muted">
-              ⚠️ Rosetta 建議每個 pose <strong>至少 200 個 decoy</strong>（每個約 3 CPU-分鐘）。
-              低於 200 時結果會帶上「取樣不足」警告，不應用於科學結論。
+              ⚠️ Rosetta recommends <strong>at least 200 decoys per pose</strong> (~3 CPU-minutes each).
+              Below 200, results carry an "under-sampled" warning and should not be used for scientific
+              conclusions.
             </small>
             <small class="muted">
-              未安裝 Rosetta 時此階段會被跳過，並在 manifest 註明；不會產生假的精修結果。
+              If Rosetta is not installed, this stage is skipped and noted in the manifest; no fake
+              refinement results are produced.
             </small>
           </fieldset>
 
           <!-- Output Config -->
           <fieldset>
-            <legend>輸出配置</legend>
+            <legend>Output</legend>
             <div class="row">
-              <label>Top N Complexes
+              <label>Top N complexes
                 <input id="topComplexes" type="number" min="1" max="99" value="9" />
               </label>
             </div>
           </fieldset>
 
-          <button class="primary large" id="submitBtn">🚀 提交任務</button>
+          <button class="primary large" id="submitBtn">Submit job</button>
           <div class="info" id="submitInfo"></div>
         </div>
       </section>
 
-      <!-- 2. 任務歷史 -->
+      <!-- 2. Job history -->
       <section id="jobsTab" class="tab-content" hidden>
         <div class="card">
-          <h2>📋 任務歷史</h2>
+          <h2>Job History</h2>
           <div id="jobsList"></div>
         </div>
       </section>
 
-      <!-- 3. 管理員面板 -->
+      <!-- 3. Admin panel -->
       <section id="adminTab" class="tab-content" hidden>
         <div class="card">
-          <h2>👨‍💼 管理員面板</h2>
+          <h2>Admin Panel</h2>
           <div id="adminPanel"></div>
         </div>
       </section>
     </main>
 
     <footer>
-      <p class="muted">🧬 Protein-Peptide Docking Platform · <a href="https://github.com/jong-liu/protein-peptide-docking-task" target="_blank">GitHub</a></p>
+      <p class="muted">Protein-Peptide Docking Platform · <a href="https://github.com/jong-liu/protein-peptide-docking-task" target="_blank">GitHub</a></p>
     </footer>
   </div>
 

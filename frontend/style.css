@@ -1,60 +1,52 @@
 /* Protein-Peptide Docking Platform — Styles
-   Visual language: bright, high-saturation palette · confident dark strokes ·
-   flat hard-offset shadow blocks (no blur) · crisp illustrative light · a few
-   sparing cartoon-color accents. */
+   Visual language: clean, flat, professional. Light surfaces, thin borders,
+   subtle shadows, a single blue accent, navy section headings. */
 
-/* The `hidden` attribute must always win. Author rules like
-   `.overlay { display: flex }` outrank the UA `[hidden] { display:none }`, so
-   toggling `el.hidden = true` on such an element does nothing — this is why the
-   login overlay used to stay on screen after login. `!important` fixes it. */
+/* The `hidden` attribute must always win over author display rules
+   (e.g. `.overlay { display: flex }`), otherwise toggling `el.hidden` on such
+   an element does nothing — this is why the login overlay used to stay up. */
 [hidden] {
   display: none !important;
 }
 
 :root {
-  /* confident stroke + hard-shadow colour */
-  --stroke: #17183a;
-  --shadow-color: #17183a;
+  --primary: #2563eb;
+  --primary-dark: #1d4ed8;
+  --navy: #1e3a5f;
 
-  /* bright, saturated core */
-  --primary: #4f46e5;
-  --primary-dark: #3f37cc;
+  --success: #16a34a;
+  --error: #dc2626;
+  --warning: #d97706;
 
-  /* cartoon accents — used sparingly */
-  --accent-coral: #ff5d73;
-  --accent-amber: #ffb224;
-  --accent-teal: #14c9b3;
-  --accent-violet: #a855f7;
-
-  --success: #12b886;
-  --error: #ff4d5e;
-  --warning: #ff9f1c;
-  --secondary: #6b6f93;
-
-  --bg: #f4f4fb;
+  --bg: #f4f6f9;
   --surface: #ffffff;
-  --bg-alt: #edeefb;
-  --border: var(--stroke);
-  --text: #1b1c38;
-  --text-muted: #6b6f93;
+  --bg-alt: #f1f5f9;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --text: #1f2937;
+  --text-muted: #64748b;
 
-  --radius: 14px;
-  --radius-sm: 10px;
+  --radius: 10px;
+  --radius-sm: 6px;
 
-  --shadow: 3px 3px 0 var(--shadow-color);
-  --shadow-lg: 6px 6px 0 var(--shadow-color);
-  --shadow-hover: 5px 5px 0 var(--shadow-color);
+  --shadow: 0 1px 3px rgba(16, 24, 40, 0.08);
+  --shadow-lg: 0 2px 10px rgba(16, 24, 40, 0.08);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --stroke: #e9e9fb;
-    --shadow-color: #05060f;
-    --bg: #111227;
-    --surface: #1d1f40;
-    --bg-alt: #272a55;
-    --text: #f1f2fb;
-    --text-muted: #a9adda;
+    --primary: #3b82f6;
+    --primary-dark: #2563eb;
+    --navy: #e2e8f0;
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --bg-alt: #273449;
+    --border: #334155;
+    --border-strong: #475569;
+    --text: #e2e8f0;
+    --text-muted: #94a3b8;
+    --shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+    --shadow-lg: 0 2px 10px rgba(0, 0, 0, 0.4);
   }
 }
 
@@ -81,35 +73,33 @@ a:hover {
   text-decoration: underline;
 }
 
-/* ── Buttons: chunky, tactile, hard-shadow ── */
+/* ── Buttons: flat, subtle ── */
 button {
   font-family: inherit;
   cursor: pointer;
-  border: 2.5px solid var(--stroke);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  padding: 9px 18px;
+  padding: 9px 16px;
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 600;
   background: var(--surface);
   color: var(--text);
-  box-shadow: var(--shadow);
-  transition: transform 0.08s ease, box-shadow 0.08s ease, background 0.18s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 button:hover {
-  transform: translate(-1px, -1px);
-  box-shadow: var(--shadow-hover);
+  background: var(--bg-alt);
 }
 
-button:active {
-  transform: translate(3px, 3px);
-  box-shadow: 0 0 0 var(--shadow-color);
+button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
 }
 
 input, textarea, select {
   font-family: inherit;
-  padding: 10px 12px;
-  border: 2px solid var(--stroke);
+  padding: 9px 12px;
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
@@ -119,13 +109,14 @@ input, textarea, select {
 input:focus, textarea:focus, select:focus {
   outline: none;
   border-color: var(--primary);
-  box-shadow: 3px 3px 0 var(--primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
 }
 
 label {
   display: block;
   margin-bottom: 8px;
   font-weight: 600;
+  font-size: 13px;
 }
 
 label > input,
@@ -134,24 +125,30 @@ label > select {
   display: block;
   width: 100%;
   margin-top: 4px;
+  font-weight: 400;
 }
 
 fieldset {
-  border: 2.5px solid var(--stroke);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 18px;
   margin-bottom: 16px;
-  box-shadow: var(--shadow);
   background: var(--surface);
 }
 
 legend {
-  font-weight: 800;
-  padding: 2px 10px;
-  color: var(--surface);
-  background: var(--primary);
-  border: 2px solid var(--stroke);
-  border-radius: 8px;
+  font-weight: 700;
+  font-size: 13px;
+  padding: 0 6px;
+  color: var(--navy);
+}
+
+code {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  font-size: 0.9em;
+  background: var(--bg-alt);
+  padding: 1px 5px;
+  border-radius: 4px;
 }
 
 .container {
@@ -160,54 +157,16 @@ legend {
   padding: 0 20px;
 }
 
-/* ── Header: bright gradient block with crisp light + hard base shadow ── */
+/* ── Header: clean light bar ── */
 header {
-  position: relative;
-  background: linear-gradient(130deg, #6d5efc 0%, #4f46e5 48%, #7c3aed 100%);
-  color: #fff;
-  padding: 46px 0 42px;
-  margin-bottom: 40px;
-  border-bottom: 3px solid var(--stroke);
-  box-shadow: 0 6px 0 var(--shadow-color);
-  overflow: hidden;
+  background: var(--surface);
+  color: var(--text);
+  padding: 24px 0;
+  margin-bottom: 32px;
+  border-bottom: 1px solid var(--border);
 }
 
-/* clean illustrative light blob */
-header::before {
-  content: "";
-  position: absolute;
-  top: -90px;
-  right: 6%;
-  width: 280px;
-  height: 280px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 32% 32%, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0) 62%);
-  pointer-events: none;
-}
-
-/* one sparing cartoon accent: an amber coin peeking from the bottom-right edge
-   (clear of the user badge, partly clipped by the header's overflow:hidden) */
-header::after {
-  content: "";
-  position: absolute;
-  bottom: -22px;
-  right: 7%;
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  background: var(--accent-amber);
-  border: 3px solid var(--stroke);
-  box-shadow: 4px 4px 0 rgba(23, 24, 58, 0.4);
-  transform: rotate(-8deg);
-  pointer-events: none;
-}
-
-header .container {
-  position: relative;
-  z-index: 1;
-}
-
-/* top bar: title takes the width it needs (one line), user area centred right */
+/* top bar: title takes the width it needs, user area centred right */
 header .row {
   align-items: center;
   flex-wrap: nowrap;
@@ -222,19 +181,19 @@ header #userBadge {
 }
 
 header h1 {
-  margin: 0 0 6px 0;
-  font-size: 28px;
-  font-weight: 800;
-  letter-spacing: -0.4px;
-  text-shadow: 2px 2px 0 rgba(23, 24, 58, 0.28);
+  margin: 0 0 2px 0;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--navy);
+  letter-spacing: -0.3px;
   white-space: nowrap;
 }
 
 header .subtitle {
   margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  opacity: 0.95;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
 }
 
 main {
@@ -243,7 +202,7 @@ main {
 
 footer {
   background: var(--surface);
-  border-top: 3px solid var(--stroke);
+  border-top: 1px solid var(--border);
   padding: 22px;
   text-align: center;
   margin-top: 60px;
@@ -259,9 +218,7 @@ footer p {
 .overlay {
   position: fixed;
   inset: 0;
-  background: radial-gradient(circle at 20% 15%, rgba(109, 94, 252, 0.45), transparent 45%),
-              radial-gradient(circle at 85% 80%, rgba(168, 85, 247, 0.4), transparent 45%),
-              rgba(23, 24, 58, 0.55);
+  background: rgba(15, 23, 42, 0.55);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -271,19 +228,22 @@ footer p {
 
 .login-box {
   background: var(--surface);
-  border: 3px solid var(--stroke);
-  border-radius: 18px;
-  padding: 40px;
-  max-width: 420px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 36px;
+  max-width: 400px;
   width: 100%;
-  box-shadow: 8px 8px 0 var(--shadow-color);
+  box-shadow: var(--shadow-lg);
 }
 
 .login-box h2 {
   margin: 0 0 4px 0;
   text-align: center;
-  font-size: 24px;
-  font-weight: 800;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--navy);
+  border: none;
+  padding: 0;
 }
 
 .login-box .subtitle {
@@ -291,7 +251,6 @@ footer p {
   margin-bottom: 26px;
   color: var(--text-muted);
   font-size: 13px;
-  font-weight: 600;
 }
 
 .login-box label {
@@ -318,55 +277,73 @@ footer p {
 /* ── Cards ── */
 .card {
   background: var(--surface);
-  border: 2.5px solid var(--stroke);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 26px;
-  margin-bottom: 24px;
-  box-shadow: var(--shadow-lg);
+  padding: 24px;
+  margin-bottom: 20px;
+  box-shadow: var(--shadow);
 }
 
 .card h2 {
   margin: 0 0 20px 0;
-  font-size: 20px;
-  font-weight: 800;
-  display: inline-block;
-  padding-bottom: 6px;
-  border-bottom: 4px solid var(--accent-amber);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--navy);
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--primary);
+}
+
+.card h3 {
+  color: var(--navy);
+  font-size: 14px;
 }
 
 /* ── Button variants ── */
 .primary {
   background: var(--primary);
   color: #fff;
+  border-color: var(--primary);
 }
 
 .primary:hover {
   background: var(--primary-dark);
+  border-color: var(--primary-dark);
 }
 
 .primary.large {
-  font-size: 16px;
-  padding: 13px 24px;
+  font-size: 15px;
+  padding: 12px 24px;
   width: 100%;
 }
 
 .secondary {
   background: var(--surface);
   color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.secondary:hover {
+  background: var(--bg-alt);
 }
 
 .seg {
   background: var(--surface);
   color: var(--text);
+  border: 1px solid var(--border-strong);
   padding: 7px 14px;
-  font-size: 12px;
+  font-size: 13px;
   margin: 0 6px 6px 0;
-  box-shadow: 2px 2px 0 var(--shadow-color);
 }
 
 .seg.active {
-  background: var(--accent-teal);
-  color: var(--stroke);
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+}
+
+.seg:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .input-group {
@@ -376,35 +353,34 @@ footer p {
   margin-bottom: 16px;
 }
 
-/* ── Tabs as chunky pills ── */
+/* ── Tabs ── */
 .tabs {
   display: flex;
-  gap: 10px;
-  margin-bottom: 26px;
+  gap: 8px;
+  margin-bottom: 24px;
   overflow-x: auto;
-  padding-bottom: 4px;
+  padding-bottom: 2px;
 }
 
 .tab {
   background: var(--surface);
   color: var(--text);
-  border: 2.5px solid var(--stroke);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  padding: 10px 18px;
+  padding: 9px 18px;
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
-  box-shadow: var(--shadow);
 }
 
 .tab:hover {
-  transform: translate(-1px, -1px);
-  box-shadow: var(--shadow-hover);
+  background: var(--bg-alt);
 }
 
 .tab.active {
   background: var(--primary);
   color: #fff;
+  border-color: var(--primary);
 }
 
 .tab.active:hover {
@@ -417,11 +393,11 @@ footer p {
 
 .tab-content.active {
   display: block;
-  animation: fadeIn 0.3s ease;
+  animation: fadeIn 0.25s ease;
 }
 
 @keyframes fadeIn {
-  from { opacity: 0; transform: translateY(-8px); }
+  from { opacity: 0; transform: translateY(-6px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
@@ -442,51 +418,48 @@ footer p {
   font-size: 12px;
 }
 
-/* Callouts: light tint + confident stroke + bright left accent */
+/* Callouts: soft tint + left accent */
 .info,
 .warning,
 .success,
 .error {
-  border: 2px solid var(--stroke);
-  border-left-width: 8px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
   border-radius: var(--radius-sm);
   padding: 12px 14px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
   margin-top: 12px;
   color: var(--text);
-  box-shadow: 2px 2px 0 var(--shadow-color);
 }
 
 .info {
-  background: #eef0ff;
+  background: #eff6ff;
   border-left-color: var(--primary);
 }
 
 .warning {
-  background: #fff4e0;
+  background: #fffbeb;
   border-left-color: var(--warning);
 }
 
 .success {
-  background: #e3fbf1;
+  background: #f0fdf4;
   border-left-color: var(--success);
 }
 
 .error {
-  background: #ffe9ec;
+  background: #fef2f2;
   border-left-color: var(--error);
 }
 
 @media (prefers-color-scheme: dark) {
-  .info { background: #26285a; }
-  .warning { background: #3a2c18; }
-  .success { background: #103a2d; }
-  .error { background: #3a1c22; }
+  .info { background: #1e2a44; }
+  .warning { background: #3a2e14; }
+  .success { background: #16301f; }
+  .error { background: #3a1d1d; }
 }
 
-/* ── User badge: white pill on the gradient ── */
-/* user area: subtle pill (avatar + name) + separate sign-out link, inline */
+/* ── User area: light pill (avatar + name) + separate sign-out link ── */
 #userBadge {
   display: flex;
   align-items: center;
@@ -499,24 +472,22 @@ footer p {
   align-items: center;
   gap: 6px;
   font-size: 13px;
-  font-weight: 700;
-  color: #fff;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1.5px solid rgba(255, 255, 255, 0.4);
+  font-weight: 600;
+  color: var(--navy);
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
   border-radius: 999px;
-  padding: 6px 14px;
+  padding: 5px 14px;
 }
 
 .signout-link {
   font-size: 13px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.92);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  color: var(--primary);
 }
 
 .signout-link:hover {
-  color: #fff;
+  color: var(--primary-dark);
 }
 
 /* ── Admin panel ── */
@@ -528,9 +499,9 @@ footer p {
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 12px;
+  font-size: 13px;
   margin-top: 12px;
-  border: 2.5px solid var(--stroke);
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   overflow: hidden;
 }
@@ -539,7 +510,7 @@ footer p {
 .users-table td {
   padding: 10px;
   text-align: left;
-  border-bottom: 2px solid var(--stroke);
+  border-bottom: 1px solid var(--border);
 }
 
 .users-table tr:last-child td {
@@ -547,55 +518,60 @@ footer p {
 }
 
 .users-table th {
-  background: var(--primary);
-  font-weight: 700;
-  color: #fff;
+  background: var(--bg-alt);
+  font-weight: 600;
+  color: var(--navy);
 }
 
 .badge {
   display: inline-block;
   padding: 2px 10px;
   border-radius: 999px;
-  font-size: 10px;
-  font-weight: 700;
-  border: 1.5px solid var(--stroke);
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .badge.admin {
-  background: var(--accent-coral);
-  color: #fff;
+  background: #fee2e2;
+  color: #b91c1c;
 }
 
 .badge.user {
-  background: var(--primary);
-  color: #fff;
+  background: #dbeafe;
+  color: #1d4ed8;
 }
 
 .badge.pending {
-  background: var(--accent-amber);
-  color: var(--stroke);
+  background: #fef3c7;
+  color: #b45309;
 }
 
-.badge.approved {
-  background: var(--success);
-  color: #fff;
+.badge.approved,
+.badge.completed {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.badge.failed {
+  background: #fee2e2;
+  color: #b91c1c;
 }
 
 /* ── Jobs list ── */
 .job-item {
   background: var(--surface);
-  border: 2.5px solid var(--stroke);
-  border-left-width: 9px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--border-strong);
   border-radius: var(--radius-sm);
   padding: 14px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   display: flex;
   justify-content: space-between;
   align-items: center;
   box-shadow: var(--shadow);
 }
 
-.job-item.pending { border-left-color: var(--accent-amber); }
+.job-item.pending { border-left-color: var(--warning); }
 .job-item.running { border-left-color: var(--primary); }
 .job-item.completed { border-left-color: var(--success); }
 .job-item.failed { border-left-color: var(--error); }
@@ -622,17 +598,15 @@ footer p {
 
 .job-actions button {
   padding: 5px 12px;
-  font-size: 11px;
-  box-shadow: 2px 2px 0 var(--shadow-color);
+  font-size: 12px;
 }
 
 /* ── Responsive ── */
 @media (max-width: 600px) {
   .login-box { padding: 24px; }
 
-  header { padding: 34px 0 30px; }
-  header h1 { font-size: 22px; white-space: normal; }
-  header::after { display: none; }
+  header { padding: 20px 0; }
+  header h1 { font-size: 20px; white-space: normal; }
   header .row { align-items: flex-start; }
 
   .container { padding: 0 14px; }
@@ -640,7 +614,7 @@ footer p {
   .row { flex-direction: column; }
   .row > * { min-width: unset; }
 
-  .tab { padding: 8px 14px; font-size: 12px; }
+  .tab { padding: 8px 14px; font-size: 13px; }
 
   .job-item {
     flex-direction: column;

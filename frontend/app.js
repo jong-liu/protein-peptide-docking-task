@@ -60,7 +60,7 @@ async function api(path, opts = {}) {
 
     if (res.status === 401) {
       doLogout();
-      throw new Error("會話已過期，請重新登入");
+      throw new Error("Session expired, please sign in again");
     }
 
     const data = await res.json().catch(() => ({}));
@@ -123,16 +123,16 @@ $("loginBtn")?.addEventListener("click", async () => {
   const user = $("loginUser").value.trim();
   const pass = $("loginPass").value;
 
-  // Clear any stale banner (e.g. "會話已過期") from a previous attempt.
+  // Clear any stale banner (e.g. "Session expired") from a previous attempt.
   setText($("loginError"), "");
 
   if (!user || !pass) {
-    setText($("loginError"), "請輸入帳號和密碼");
+    setText($("loginError"), "Please enter username and password");
     return;
   }
 
   $("loginBtn").disabled = true;
-  $("loginBtn").textContent = "登入中…";
+  $("loginBtn").textContent = "Signing in…";
 
   try {
     const data = await api("/api/login", {
@@ -149,7 +149,7 @@ $("loginBtn")?.addEventListener("click", async () => {
     setText($("loginError"), e.message);
   } finally {
     $("loginBtn").disabled = false;
-    $("loginBtn").textContent = "登入";
+    $("loginBtn").textContent = "Sign in";
   }
 });
 
@@ -160,7 +160,7 @@ $("regBtn")?.addEventListener("click", async () => {
   const pass = $("regPass").value;
 
   if (!user || !email || !pass) {
-    setText($("regError"), "請填寫所有欄位");
+    setText($("regError"), "Please fill in all fields");
     return;
   }
 
@@ -171,7 +171,7 @@ $("regBtn")?.addEventListener("click", async () => {
     });
 
     $("regError").style.color = "var(--success)";
-    setText($("regError"), data.message || "✅ 已送出，待管理員核准");
+    setText($("regError"), data.message || "Submitted, awaiting admin approval");
     setTimeout(() => switchAuthView("login"), 2000);
   } catch (e) {
     $("regError").style.color = "var(--error)";
@@ -202,8 +202,8 @@ function enterApp() {
   // Set user badge: subtle pill (avatar + name) + separate sign-out link
   setHtml(
     $("userBadge"),
-    `<span class="user-pill">👤 ${user}${isAdmin ? " <b>[管理員]</b>" : ""}</span>` +
-      `<a href="#" id="logoutLink" class="signout-link">登出</a>`
+    `<span class="user-pill">👤 ${user}${isAdmin ? " <b>[admin]</b>" : ""}</span>` +
+      `<a href="#" id="logoutLink" class="signout-link">Sign out</a>`
   );
 
   $("logoutLink").addEventListener("click", (e) => {
@@ -311,15 +311,15 @@ async function uploadStructure(blob, filename) {
 
   if (res.status === 401) {
     doLogout();
-    throw new Error("會話已過期，請重新登入");
+    throw new Error("Session expired, please sign in again");
   }
   if (res.status === 413) {
-    throw new Error(`${filename} 太大，超過伺服器上傳上限`);
+    throw new Error(`${filename} is too large (exceeds the server upload limit)`);
   }
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || `上傳失敗 (HTTP ${res.status})`);
+    throw new Error(data.error || `Upload failed (HTTP ${res.status})`);
   }
   return data; // { path, filename, size_bytes, atom_records }
 }
@@ -327,7 +327,7 @@ async function uploadStructure(blob, filename) {
 /** Upload whichever of (file picker, pasted text) the user supplied. */
 async function resolveStructureInput({ fileEl, label }) {
   const file = fileEl?.files?.[0];
-  if (!file) throw new Error(`請上傳 ${label} 的 PDB 檔案`);
+  if (!file) throw new Error(`Please upload a PDB file for ${label}`);
 
   const text = await file.text();
   const info = await uploadStructure(file, file.name);
@@ -372,13 +372,13 @@ function resolveUploadedChain({ userValue, fallback, chains, label }) {
     const only = chains[0];
     const note =
       wanted && wanted !== only
-        ? `${label}：指定鏈 ${wanted} 不在上傳的 PDB 中，改用檔案中唯一的鏈 ${only}`
+        ? `${label}: chain ${wanted} is not in the uploaded PDB; using the only chain present, ${only}`
         : null;
     return { chain: only, note };
   }
 
   throw new Error(
-    `${label} 指定的鏈 ${wanted || "(未填)"} 不在上傳的 PDB 中。可用的鏈：${chains.join(", ")}`
+    `${label}: chain ${wanted || "(none)"} is not in the uploaded PDB. Available chains: ${chains.join(", ")}`
   );
 }
 
@@ -398,8 +398,8 @@ function parseBindingSite(raw) {
     const m = part.match(/^([A-Za-z0-9]):(\d+)(?:-(\d+))?$/);
     if (!m) {
       throw new Error(
-        `結合位點格式無法解析：「${part}」。` +
-          `可用格式：A:152（單一殘基）、A:120-140（範圍）、A:152,A:156（多個）`
+        `Cannot parse binding site: "${part}". ` +
+          `Accepted formats: A:152 (single residue), A:120-140 (range), A:152,A:156 (list)`
       );
     }
 
@@ -408,16 +408,16 @@ function parseBindingSite(raw) {
     const end = m[3] ? parseInt(m[3], 10) : start;
 
     if (end < start) {
-      throw new Error(`結合位點範圍起訖顛倒：「${part}」`);
+      throw new Error(`Binding-site range is reversed: "${part}"`);
     }
     if (end - start > 200) {
-      throw new Error(`結合位點範圍過大（${end - start + 1} 個殘基）：「${part}」`);
+      throw new Error(`Binding-site range too large (${end - start + 1} residues): "${part}"`);
     }
 
     for (let n = start; n <= end; n++) residues.push(`${chain}:${n}`);
   }
 
-  if (!residues.length) throw new Error("結合位點為空");
+  if (!residues.length) throw new Error("Binding site is empty");
   return [...new Set(residues)];
 }
 
@@ -430,14 +430,14 @@ function intField(id, fallback) {
 $("submitBtn")?.addEventListener("click", async () => {
   try {
     $("submitBtn").disabled = true;
-    $("submitBtn").textContent = "上傳結構中…";
+    $("submitBtn").textContent = "Uploading structures…";
     setHtml($("submitInfo"), "");
     $("submitInfo").className = "info";
 
     // Uploads happen inside buildJobSpec, so this must be awaited.
     const jobSpec = await buildJobSpec();
 
-    $("submitBtn").textContent = "提交中…";
+    $("submitBtn").textContent = "Submitting…";
 
     const data = await api("/api/jobs", {
       method: "POST",
@@ -446,9 +446,9 @@ $("submitBtn")?.addEventListener("click", async () => {
 
     setHtml(
       $("submitInfo"),
-      `✅ 任務已提交！Job ID: <code>${data.job_id}</code><br>` +
+      `✅ Job submitted. Job ID: <code>${data.job_id}</code><br>` +
         lastSubmitNotes.map((n) => `<small>· ${n}</small>`).join("<br>") +
-        `<br><small>請到「任務歷史」查看進度</small>`
+        `<br><small>Check progress in Job History.</small>`
     );
     $("submitInfo").className = "info success";
 
@@ -459,7 +459,7 @@ $("submitBtn")?.addEventListener("click", async () => {
     $("submitInfo").className = "info error";
   } finally {
     $("submitBtn").disabled = false;
-    $("submitBtn").textContent = "🚀 提交任務";
+    $("submitBtn").textContent = "Submit job";
   }
 });
 
@@ -481,24 +481,24 @@ async function buildJobSpec() {
   let peptideChain;
   if (!$("peptide-seq-input").hidden) {
     const seq = $("peptideSeq").value.trim().toUpperCase().replace(/\s+/g, "");
-    if (!seq) throw new Error("請輸入 Peptide 序列");
+    if (!seq) throw new Error("Please enter a peptide sequence");
 
     const invalid = [...new Set([...seq].filter((c) => !STANDARD_AA.includes(c)))];
     if (invalid.length) {
       throw new Error(
-        `Peptide 序列含非標準殘基代碼：${invalid.join("")}` +
-          `（僅接受 20 種標準胺基酸 ${STANDARD_AA}）`
+        `Peptide sequence contains non-standard residue codes: ${invalid.join("")}` +
+          ` (only the 20 standard amino acids are accepted: ${STANDARD_AA})`
       );
     }
     if (seq.length > 100) {
-      throw new Error(`Peptide 序列 ${seq.length} 個殘基，超過上限 100；請改用 PDB 上傳`);
+      throw new Error(`Peptide sequence is ${seq.length} residues, over the 100 limit; please upload a PDB instead`);
     }
 
     peptide = { spec: { source: "sequence", sequence: seq } };
     // Sequence mode: the server builds the peptide on this chain, so the field
     // value (default "B") is a target, not something that must already exist.
     peptideChain = $("peptideChain").value.trim() || "B";
-    notes.push(`Peptide: ${seq} (${seq.length} 殘基，伺服器端建延伸構型，鏈 ${peptideChain})`);
+    notes.push(`Peptide: ${seq} (${seq.length} residues, extended conformer built server-side, chain ${peptideChain})`);
   } else if (!$("peptide-pdb-input").hidden) {
     peptide = await resolveStructureInput({
       fileEl: $("peptideFile"),
@@ -512,9 +512,9 @@ async function buildJobSpec() {
     });
     peptideChain = resolved.chain;
     if (resolved.note) notes.push(`⚠️ ${resolved.note}`);
-    notes.push(`Peptide: ${peptide.info.filename} (${peptide.info.atom_records} atoms，鏈 ${peptideChain})`);
+    notes.push(`Peptide: ${peptide.info.filename} (${peptide.info.atom_records} atoms, chain ${peptideChain})`);
   } else {
-    throw new Error("請選擇 Peptide 輸入模式");
+    throw new Error("Please choose a peptide input mode");
   }
 
   // Receptor is always an uploaded PDB — resolve its chain the same way.
@@ -554,7 +554,7 @@ async function buildJobSpec() {
   const constraint = $("bindingSite").value.trim();
   if (constraint) {
     spec.binding_site_residues = parseBindingSite(constraint);
-    notes.push(`結合位點: ${spec.binding_site_residues.length} 個殘基`);
+    notes.push(`Binding site: ${spec.binding_site_residues.length} residues`);
   }
 
   lastSubmitNotes = notes;
@@ -568,19 +568,19 @@ async function refreshJobs() {
     const jobs = data.jobs || [];
 
     if (jobs.length === 0) {
-      setHtml($("jobsList"), "<p class='muted'>暫無任務</p>");
+      setHtml($("jobsList"), "<p class='muted'>No jobs yet</p>");
       return;
     }
 
     const html = jobs
       .map((job) => {
-        const created = new Date(job.created_at).toLocaleString("zh-TW");
+        const created = new Date(job.created_at).toLocaleString("en-US");
         const status = job.status || "pending";
         const statusLabel = {
-          pending: "⏳ 等待中",
-          running: "⚙️ 執行中",
-          completed: "✅ 完成",
-          failed: "❌ 失敗",
+          pending: "⏳ Pending",
+          running: "⚙️ Running",
+          completed: "✅ Completed",
+          failed: "❌ Failed",
         }[status] || status;
 
         return `
@@ -594,11 +594,11 @@ async function refreshJobs() {
             </div>
             <div class="job-actions">
               <button class="secondary" onclick="showJobDetails('${job.job_id}')">
-                詳情
+                Details
               </button>
               ${status === "completed" ? `
                 <button class="secondary" onclick="downloadResults('${job.job_id}')">
-                  下載
+                  Download
                 </button>
               ` : ""}
             </div>
@@ -614,11 +614,11 @@ async function refreshJobs() {
 }
 
 function showJobDetails(jobId) {
-  alert(`Job ID: ${jobId}\n(詳情頁面開發中)`);
+  alert(`Job ID: ${jobId}\n(details page in progress)`);
 }
 
 function downloadResults(jobId) {
-  alert(`下載 Job ${jobId} 結果\n(下載功能開發中)`);
+  alert(`Download results for Job ${jobId}\n(download in progress)`);
 }
 
 // ── Admin Panel ───────────────────────────────────────
@@ -629,24 +629,24 @@ async function loadAdminPanel() {
 
     const html = `
       <div class="admin-section">
-        <h3>用戶管理 (${users.length})</h3>
+        <h3>User Management (${users.length})</h3>
         <table class="users-table">
           <thead>
             <tr>
-              <th>帳號</th>
+              <th>Username</th>
               <th>Email</th>
-              <th>角色</th>
-              <th>狀態</th>
-              <th>操作</th>
+              <th>Role</th>
+              <th>Status</th>
+              <th>Action</th>
             </tr>
           </thead>
           <tbody>
             ${users
               .map((u) => {
                 const statusBadge = u.approved
-                  ? `<span class="badge approved">已核准</span>`
-                  : `<span class="badge pending">待核准</span>`;
-                const roleBadge = `<span class="badge ${u.role}">${u.role === "admin" ? "管理員" : "使用者"}</span>`;
+                  ? `<span class="badge approved">Approved</span>`
+                  : `<span class="badge pending">Pending</span>`;
+                const roleBadge = `<span class="badge ${u.role}">${u.role === "admin" ? "admin" : "user"}</span>`;
 
                 return `
                   <tr>
@@ -658,7 +658,7 @@ async function loadAdminPanel() {
                       ${!u.approved ? `
                         <button class="secondary" style="font-size: 10px; padding: 2px 8px;" 
                                 onclick="approveUser('${u.username}')">
-                          核准
+                          Approve
                         </button>
                       ` : ""}
                     </td>
@@ -678,11 +678,11 @@ async function loadAdminPanel() {
 }
 
 async function approveUser(username) {
-  if (!confirm(`確認核准用戶 ${username}？`)) return;
+  if (!confirm(`Approve user ${username}?`)) return;
 
   try {
     await api(`/api/admin/users/${username}/approve`, { method: "POST" });
-    alert(`✅ 已核准 ${username}`);
+    alert(`Approved ${username}`);
     loadAdminPanel();
   } catch (e) {
     alert(`❌ ${e.message}`);

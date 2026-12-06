@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>🧬 Docking Results</title>
+  <title>Docking Results</title>
   <link rel="stylesheet" href="./style.css" />
   <script src="https://3Dmol.org/build/3Dmol-min.js"></script>
 </head>
@@ -13,11 +13,11 @@
       <div class="container">
         <div class="row" style="justify-content: space-between; align-items: center">
           <div>
-            <h1>🧬 Docking Results</h1>
+            <h1>Docking Results</h1>
             <p class="subtitle">Protein-Peptide Complex Visualization</p>
           </div>
           <div>
-            <button class="secondary" onclick="goBack()">← 返回</button>
+            <button class="secondary" onclick="goBack()">← Back</button>
           </div>
         </div>
       </div>
@@ -26,7 +26,7 @@
     <main class="container">
       <!-- Loading state -->
       <div id="loadingState" class="card">
-        <p class="muted">⏳ 載入中...</p>
+        <p class="muted">Loading…</p>
       </div>
 
       <!-- Error state -->
@@ -38,22 +38,22 @@
       <div id="resultsContent" hidden>
         <!-- Job Info Card -->
         <div class="card">
-          <h2>📋 任務資訊</h2>
+          <h2>Job Info</h2>
           <div class="info-grid">
             <div>
               <strong>Job ID</strong>
               <code id="jobId"></code>
             </div>
             <div>
-              <strong>狀態</strong>
+              <strong>Status</strong>
               <span id="jobStatus" class="badge"></span>
             </div>
             <div>
-              <strong>完成時間</strong>
+              <strong>Completed at</strong>
               <span id="jobTime"></span>
             </div>
             <div>
-              <strong>結果來源</strong>
+              <strong>Result source</strong>
               <span id="resultSource" class="muted"></span>
             </div>
           </div>
@@ -61,43 +61,43 @@
 
         <!-- 3D Visualization -->
         <div class="card">
-          <h2>🔬 3D 結構可視化</h2>
+          <h2>3D Structure Visualization</h2>
           <div class="controls" style="margin-bottom: 16px">
-            <label>複合物：
+            <label>Complex:
               <select id="complexSelect" onchange="loadComplex()">
-                <option value="">載入中...</option>
+                <option value="">Loading…</option>
               </select>
             </label>
             <label>
               <input type="checkbox" id="showCartoon" onchange="updateVisualization()" />
-              Cartoon 表示
+              Cartoon
             </label>
             <label>
               <input type="checkbox" id="showSticks" onchange="updateVisualization()" checked />
-              Sticks 表示
+              Sticks
             </label>
             <label>
               <input type="checkbox" id="showBallStick" onchange="updateVisualization()" />
-              Ball & Stick
+              Ball &amp; Stick
             </label>
-            <button class="secondary" onclick="resetView()">重設視圖</button>
-            <button class="secondary" onclick="downloadPDB()">📥 下載 PDB</button>
+            <button class="secondary" onclick="resetView()">Reset view</button>
+            <button class="secondary" onclick="downloadPDB()">Download PDB</button>
           </div>
           <div id="viewer" style="width: 100%; height: 500px; border: 1px solid var(--border); border-radius: 6px; background: #000"></div>
         </div>
 
         <!-- Ranking Table -->
         <div class="card">
-          <h2>🏆 前 9 複合物排名</h2>
+          <h2>Top 9 Complex Ranking</h2>
           <div style="overflow-x: auto">
             <table id="rankingTable" class="ranking-table">
               <thead>
                 <tr>
-                  <th>排名</th>
-                  <th>複合物</th>
-                  <th>Scoring（待定義）</th>
+                  <th>Rank</th>
+                  <th>Complex</th>
+                  <th>Score</th>
                   <th>RMSD</th>
-                  <th>操作</th>
+                  <th>Action</th>
                 </tr>
               </thead>
               <tbody id="rankingBody"></tbody>
@@ -107,23 +107,23 @@
 
         <!-- Manifest Details -->
         <div class="card">
-          <h2>📊 完整結果清單</h2>
+          <h2>Full Result Manifest</h2>
           <details>
-            <summary class="muted">展開 Manifest 資訊</summary>
+            <summary class="muted">Expand manifest</summary>
             <pre id="manifestJson" style="background: var(--bg-alt); padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 11px"></pre>
           </details>
         </div>
 
         <!-- Download Section -->
         <div class="card">
-          <h2>📥 下載結果</h2>
+          <h2>Download Results</h2>
           <div class="download-grid">
             <div>
-              <h3>PDB 檔案</h3>
+              <h3>PDB files</h3>
               <div id="pdbDownloads"></div>
             </div>
             <div>
-              <h3>資料檔案</h3>
+              <h3>Data files</h3>
               <div id="dataDownloads"></div>
             </div>
           </div>
@@ -132,7 +132,7 @@
     </main>
 
     <footer>
-      <p class="muted">🧬 Protein-Peptide Docking Platform · <a href="https://github.com/jong-liu/protein-peptide-docking-task" target="_blank">GitHub</a></p>
+      <p class="muted">Protein-Peptide Docking Platform · <a href="https://github.com/jong-liu/protein-peptide-docking-task" target="_blank">GitHub</a></p>
     </footer>
   </div>
 
@@ -223,7 +223,7 @@
     function downloadPDB() {
       const complexFile = document.getElementById("complexSelect").value;
       if (!complexFile) {
-        alert("請先選擇複合物");
+        alert("Please select a complex first");
         return;
       }
       const url = `${apiBase()}/api/download/${currentJobId}/${complexFile}`;
@@ -276,7 +276,7 @@
         document.getElementById("jobId").textContent = currentJobId;
         document.getElementById("jobStatus").textContent = data.status;
         document.getElementById("jobStatus").className = "badge " + data.status;
-        document.getElementById("jobTime").textContent = new Date().toLocaleString("zh-TW");
+        document.getElementById("jobTime").textContent = new Date().toLocaleString("en-US");
         document.getElementById("manifestJson").textContent = JSON.stringify(
           data.manifest,
           null,
@@ -298,7 +298,7 @@
                   <td><code>${pose.pdb_file || `pose_${i + 1}.pdb`}</code></td>
                   <td>${(pose.score || 0).toFixed(2)}</td>
                   <td>${(pose.rmsd || 0).toFixed(2)}</td>
-                  <td><button class="secondary" onclick="event.stopPropagation(); downloadFile('${pose.pdb_file}')">下載</button></td>
+                  <td><button class="secondary" onclick="event.stopPropagation(); downloadFile('${pose.pdb_file}')">Download</button></td>
                 </tr>
               `;
             })
@@ -344,11 +344,11 @@
         pdbDiv.innerHTML = files.pdb
           .map(
             (f) =>
-              `<button class="secondary" onclick="downloadFile('${f}')">📥 ${f}</button>`
+              `<button class="secondary" onclick="downloadFile('${f}')">${f}</button>`
           )
           .join("");
       } else {
-        pdbDiv.innerHTML = "<p class='muted'>無 PDB 檔案</p>";
+        pdbDiv.innerHTML = "<p class='muted'>No PDB files</p>";
       }
 
       // Data files (CSV, JSON)
@@ -358,11 +358,11 @@
         dataDiv.innerHTML = dataFiles
           .map(
             (f) =>
-              `<button class="secondary" onclick="downloadFile('${f}')">📥 ${f}</button>`
+              `<button class="secondary" onclick="downloadFile('${f}')">${f}</button>`
           )
           .join("");
       } else {
-        dataDiv.innerHTML = "<p class='muted'>無資料檔案</p>";
+        dataDiv.innerHTML = "<p class='muted'>No data files</p>";
       }
     }
 
