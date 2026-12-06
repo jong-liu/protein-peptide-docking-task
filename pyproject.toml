@@ -71,6 +71,11 @@ package-dir = {"" = "src"}
 find = {where = ["src"]}
 
 [tool.pytest.ini_options]
+# Put the repo root on sys.path so tests can import the sibling `backend` and
+# `tests` packages regardless of how pytest is launched. `python -m pytest`
+# adds the CWD implicitly, but CI runs the bare `pytest` entrypoint which does
+# not — without this, collection fails with "No module named 'backend'/'tests'".
+pythonpath = ["."]
 testpaths = ["tests"]
 python_files = "test_*.py"
 addopts = "-v --cov=peptide_docking --cov-report=term-missing --log-cli-level=INFO"
