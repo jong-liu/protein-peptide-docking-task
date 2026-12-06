@@ -8,8 +8,10 @@ Endpoints:
 - POST /api/fetch-pdb         → Fetch a receptor by RCSB PDB ID, returns a usable path
 - POST /api/jobs              → Submit new docking job
 - GET  /api/jobs              → List user's jobs
-- GET  /api/jobs/<id>         → Get job status
+- GET  /api/jobs/<id>         → Get job status (incl. live stage progress)
+- DELETE /api/jobs/<id>       → Delete a job and its results
 - GET  /api/results/<id>      → Get job results
+- GET  /api/download/<id>     → Download a completed job's results as a .zip
 - GET  /api/admin/users       → List all users (admin only)
 - POST /api/admin/users/<u>/approve → Approve user (admin only)
 - GET  /api/health            → Health check
@@ -21,15 +23,17 @@ Frontend:
     GitHub Pages: https://jong-liu.github.io/protein-peptide-docking-task/
 """
 
+import io
 import json
 import logging
 import os
 import re
 import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_file
 from flask_cors import CORS
 from dotenv import load_dotenv
 
@@ -138,7 +142,19 @@ def _on_job_update(job_id: str, status: str, error: str = None, result_url: str 
     logger.info(f"Job {job_id}: {status}" + (f" ({error})" if error else ""))
 
 
-pipeline_runner = PipelineRunner(JOBS_DIR, RESULTS_DIR, job_callback=_on_job_update)
+def _on_job_progress(job_id, current_stage, index, total, stages, completed):
+    """Callback as each pipeline stage starts/finishes; persisted for polling."""
+    jobs_manager.update_job_progress(
+        job_id, current_stage, index, total, stages, completed
+    )
+
+
+pipeline_runner = PipelineRunner(
+    JOBS_DIR,
+    RESULTS_DIR,
+    job_callback=_on_job_update,
+    progress_callback=_on_job_progress,
+)
 
 
 # ── Users store ───────────────────────────────────────
@@ -533,6 +549,78 @@ def get_job(job_id):
 
     except Exception as e:
         logger.error(f"Get job error: {e}")
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/jobs/<job_id>", methods=["DELETE"])
+@require_auth
+def delete_job(job_id):
+    """Delete a job and all of its artifacts."""
+    try:
+        user = request.user
+        job = jobs_manager.get_job(job_id)
+
+        if not job:
+            return jsonify({"error": "Job not found"}), 404
+
+        if user.get("role") != "admin" and job.get("user_id") != user["user_id"]:
+            return jsonify({"error": "Access denied"}), 403
+
+        # A running job is being worked on by a background worker; deleting its
+        # files underneath it would race the writer. Make the user wait until it
+        # settles (completed/failed) or stays pending.
+        if job.get("status") == "running":
+            return jsonify({"error": "Cannot delete a running job; wait for it to finish"}), 409
+
+        jobs_manager.delete_job(job_id)
+        logger.info(f"Job {job_id} deleted by {user['username']}")
+        return jsonify({"job_id": job_id, "deleted": True}), 200
+
+    except Exception as e:
+        logger.error(f"Delete job error: {e}")
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/download/<job_id>", methods=["GET"])
+@require_auth
+def download_results(job_id):
+    """Stream a completed job's result directory as a .zip attachment."""
+    try:
+        user = request.user
+        job = jobs_manager.get_job(job_id)
+
+        if not job:
+            return jsonify({"error": "Job not found"}), 404
+
+        if user.get("role") != "admin" and job.get("user_id") != user["user_id"]:
+            return jsonify({"error": "Access denied"}), 403
+
+        if job.get("status") != "completed":
+            return jsonify({"error": "Job not completed"}), 400
+
+        result_root = Path(RESULTS_DIR) / job_id
+        if not result_root.is_dir():
+            return jsonify({"error": "No results found for this job"}), 404
+
+        # Zip in memory: result sets are small (top-N PDBs + CSV/JSON), so this
+        # avoids writing a temp file and leaking it. Paths inside the archive are
+        # relative to the job directory.
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+            for file_path in sorted(result_root.rglob("*")):
+                if file_path.is_file():
+                    zf.write(file_path, arcname=str(file_path.relative_to(result_root)))
+        buffer.seek(0)
+
+        return send_file(
+            buffer,
+            mimetype="application/zip",
+            as_attachment=True,
+            download_name=f"ppdock_{job_id}_results.zip",
+        )
+
+    except Exception as e:
+        logger.error(f"Download error: {e}")
         return jsonify({"error": str(e)}), 500
 
 

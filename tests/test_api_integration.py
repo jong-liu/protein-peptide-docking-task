@@ -402,6 +402,110 @@ class TestJobHistory:
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Tests: Progress, Download & Delete
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class TestProgressDownloadDelete:
+    """Live progress field, result download (.zip), and job deletion.
+
+    Jobs are created and mutated directly through the app's jobs_manager rather
+    than POSTed, so a background worker cannot race the assertions. All calls go
+    through the admin token, whose role bypasses per-user ownership checks.
+    """
+
+    def _mgr(self):
+        from backend import api_server
+
+        return api_server.jobs_manager
+
+    def test_progress_field_served(self, api_client, admin_token):
+        headers = {"Authorization": f"Bearer {admin_token}"}
+        job_id = self._mgr().create_job("someone", {"receptor": {}, "peptide": {}})
+        stages = ["input-validation", "receptor-prep", "lightdock"]
+        self._mgr().update_job_progress(
+            job_id, "receptor-prep", 1, len(stages), stages, completed=1
+        )
+
+        resp = api_client.get(f"/api/jobs/{job_id}", headers=headers)
+        assert resp.status_code == 200
+        progress = resp.json["progress"]
+        assert progress["current_stage"] == "receptor-prep"
+        assert progress["total"] == 3
+        assert progress["completed"] == 1
+        assert progress["stages"] == stages
+
+    def test_download_rejects_incomplete_job(self, api_client, admin_token):
+        headers = {"Authorization": f"Bearer {admin_token}"}
+        job_id = self._mgr().create_job("someone", {"receptor": {}, "peptide": {}})
+        resp = api_client.get(f"/api/download/{job_id}", headers=headers)
+        assert resp.status_code == 400
+
+    def test_download_completed_job_returns_zip(self, api_client, admin_token):
+        import io
+        import zipfile
+        from pathlib import Path
+
+        from backend import api_server
+
+        headers = {"Authorization": f"Bearer {admin_token}"}
+        job_id = self._mgr().create_job("someone", {"receptor": {}, "peptide": {}})
+
+        # Seed a result directory and mark the job completed.
+        result_dir = Path(api_server.RESULTS_DIR) / job_id
+        result_dir.mkdir(parents=True, exist_ok=True)
+        (result_dir / "summary.json").write_text('{"ok": true}')
+        (result_dir / "report").mkdir(exist_ok=True)
+        (result_dir / "report" / "ranked_poses.csv").write_text("rank,score\n1,-10\n")
+        self._mgr().update_job_status(job_id, "completed")
+
+        resp = api_client.get(f"/api/download/{job_id}", headers=headers)
+        assert resp.status_code == 200
+        assert resp.mimetype == "application/zip"
+
+        names = zipfile.ZipFile(io.BytesIO(resp.data)).namelist()
+        assert "summary.json" in names
+        assert "report/ranked_poses.csv" in names
+
+    def test_delete_nonexistent_job(self, api_client, admin_token):
+        headers = {"Authorization": f"Bearer {admin_token}"}
+        resp = api_client.delete("/api/jobs/does-not-exist", headers=headers)
+        assert resp.status_code == 404
+
+    def test_delete_running_job_blocked(self, api_client, admin_token):
+        headers = {"Authorization": f"Bearer {admin_token}"}
+        job_id = self._mgr().create_job("someone", {"receptor": {}, "peptide": {}})
+        self._mgr().update_job_status(job_id, "running")
+        resp = api_client.delete(f"/api/jobs/{job_id}", headers=headers)
+        assert resp.status_code == 409
+        # Still present.
+        assert api_client.get(f"/api/jobs/{job_id}", headers=headers).status_code == 200
+
+    def test_delete_removes_job_and_results(self, api_client, admin_token):
+        from pathlib import Path
+
+        from backend import api_server
+
+        headers = {"Authorization": f"Bearer {admin_token}"}
+        job_id = self._mgr().create_job("someone", {"receptor": {}, "peptide": {}})
+        self._mgr().update_job_status(job_id, "completed")
+        result_dir = Path(api_server.RESULTS_DIR) / job_id
+        result_dir.mkdir(parents=True, exist_ok=True)
+        (result_dir / "summary.json").write_text("{}")
+
+        resp = api_client.delete(f"/api/jobs/{job_id}", headers=headers)
+        assert resp.status_code == 200
+        assert resp.json["deleted"] is True
+        # Gone from the API and from disk.
+        assert api_client.get(f"/api/jobs/{job_id}", headers=headers).status_code == 404
+        assert not result_dir.exists()
+
+    def test_delete_requires_auth(self, api_client):
+        resp = api_client.delete("/api/jobs/whatever")
+        assert resp.status_code == 401
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # Tests: Access Control
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 

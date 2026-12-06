@@ -186,3 +186,51 @@ class TestFlexPepDockStage:
         stage.validate(ctx)
         stage.run(ctx)
         stage.verify(ctx)
+
+    def test_stage_skipped_when_refinement_disabled(self, sample_job_spec, tmp_path):
+        """refinement.enabled=False skips the stage without running Rosetta.
+
+        No filtered poses are created on purpose: a disabled refinement must not
+        even require them, and verify() must accept the empty flexpeptide dir as
+        a legitimate skip (DISABLED_NOTE recorded), so downstream clustering can
+        fall back to the rigid-body poses.
+        """
+        output_dir = tmp_path / "output"
+        output_dir.mkdir(parents=True)
+
+        job_spec_dict = sample_job_spec.copy()
+        job_spec_dict["refinement"] = {"enabled": False}
+        job = JobRequest(**job_spec_dict)
+        assert job.refinement.enabled is False
+
+        manifest = ManifestRecord(
+            job_id=job.job_id,
+            created_at=__import__("datetime").datetime.utcnow(),
+            input_hash="test",
+            git_commit="test",
+        )
+        ctx = ExecutionContext(
+            job_spec=job,
+            working_dir=tmp_path / "work",
+            output_dir=output_dir,
+            manifest=manifest,
+            dry_run=False,
+        )
+
+        stage = FlexPepDockStage()
+        stage.validate(ctx)  # must not raise despite no filtered_poses
+        stage.run(ctx)
+        stage.verify(ctx)  # must not raise despite no refined poses
+
+        assert FlexPepDockStage.DISABLED_NOTE in manifest.warnings
+        # The stage produced no flexpeptide artifacts.
+        assert not (output_dir / "flexpeptide").exists()
+
+    def test_refinement_enabled_defaults_true(self):
+        """Omitting the flag preserves the pre-existing (refine) behavior."""
+        job = JobRequest(
+            job_id="t",
+            receptor={"chain": "A", "source": "pdb", "path": "r.pdb"},
+            peptide={"chain": "B", "source": "sequence", "sequence": "RRWQWRMKKLG"},
+        )
+        assert job.refinement.enabled is True

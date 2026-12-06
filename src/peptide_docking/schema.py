@@ -81,6 +81,15 @@ class FilteringConfig(BaseModel):
 class RefinementConfig(BaseModel):
     """FlexPepDock refinement configuration."""
 
+    enabled: bool = Field(
+        default=True,
+        description=(
+            "Run the Rosetta FlexPepDock refinement stage. When False the "
+            "pipeline stops after LightDock + pose filtering and clusters/ranks "
+            "the rigid-body poses directly -- much faster, at the cost of the "
+            "flexible-backbone refinement. Defaults True for backward compatibility."
+        ),
+    )
     decoys_per_pose: int = Field(default=1, ge=1, description="Refinement decoys per input pose")
     max_workers: int = Field(default=4, ge=1, description="Max parallel Rosetta jobs")
 
@@ -119,7 +128,7 @@ class JobRequest(BaseModel):
                 "binding_site_residues": ["A:152", "A:156", "A:160", "A:161"],
                 "docking": {"swarms": 100, "glowworms": 200, "steps": 200},
                 "filtering": {"retain_poses": 50},
-                "refinement": {"decoys_per_pose": 1},
+                "refinement": {"enabled": True, "decoys_per_pose": 1},
                 "clustering": {"peptide_rmsd_cutoff_angstrom": 2.5},
                 "output": {"top_complexes": 9},
             }

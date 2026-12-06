@@ -128,6 +128,21 @@ label > select {
   font-weight: 400;
 }
 
+/* Inline checkbox + label (e.g. "Enable FlexPepDock refinement"). */
+label.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+label.checkbox-row > input[type="checkbox"] {
+  display: inline-block;
+  width: auto;
+  margin: 0;
+  flex: none;
+}
+
 fieldset {
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -609,11 +624,49 @@ footer p {
 .job-actions {
   display: flex;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .job-actions button {
   padding: 5px 12px;
   font-size: 12px;
+}
+
+/* Destructive action (delete job). */
+.danger {
+  background: var(--surface);
+  color: var(--error);
+  border-color: var(--error);
+}
+
+.danger:hover {
+  background: var(--error);
+  color: #fff;
+}
+
+/* ── Progress bar (submit page + job history) ── */
+.progress {
+  height: 7px;
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+  margin: 8px 0 4px;
+}
+
+.progress-bar {
+  height: 100%;
+  width: 0;
+  background: var(--primary);
+  border-radius: 999px;
+  transition: width 0.4s ease;
+}
+
+.progress-bar.done { background: var(--success); }
+.progress-bar.failed { background: var(--error); }
+
+.track-head {
+  margin-bottom: 4px;
 }
 
 /* ── Responsive ── */

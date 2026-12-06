@@ -97,6 +97,13 @@ function setHtml(el, html) {
   if (el) el.innerHTML = html;
 }
 
+/** Escape text before interpolating it into innerHTML (e.g. job error text). */
+function escapeHtml(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+}
+
 // ── Authentication ───────────────────────────────────
 function switchAuthView(view) {
   if (view === "login") {
@@ -353,6 +360,13 @@ $("peptideCsv")?.addEventListener("change", async () => {
     setText(preview, `❌ ${e.message}`);
     preview.className = "error";
   }
+});
+
+// Decoys-per-pose only matters when refinement runs; grey it out otherwise so
+// the form reflects that an off refinement ignores the value.
+$("refineEnabled")?.addEventListener("change", () => {
+  const decoys = $("decoysPerPose");
+  if (decoys) decoys.disabled = !$("refineEnabled").checked;
 });
 
 // ── Structure Upload ──────────────────────────────────
@@ -624,9 +638,15 @@ function buildConfig() {
       steps: intField("steps", 100),
     },
     filtering: { retain_poses: intField("retainPoses", 10) },
-    refinement: { decoys_per_pose: intField("decoysPerPose", 1) },
+    refinement: {
+      enabled: $("refineEnabled").checked,
+      decoys_per_pose: intField("decoysPerPose", 1),
+    },
     output: { top_complexes: intField("topComplexes", 9) },
   };
+  if (!config.refinement.enabled) {
+    notes.push("Refinement OFF — ranking rigid-body LightDock poses (faster, no FlexPepDock)");
+  }
 
   const constraint = $("bindingSite").value.trim();
   if (constraint) {
@@ -693,6 +713,10 @@ $("submitBtn")?.addEventListener("click", async () => {
     $("submitBtn").disabled = true;
     setHtml($("submitInfo"), "");
     $("submitInfo").className = "info";
+    // Clear any progress panel left from a previous submission.
+    if (_trackTimer) { clearInterval(_trackTimer); _trackTimer = null; }
+    hide($("submitProgress"));
+    setHtml($("submitProgress"), "");
     if (batchMode) {
       await submitBatch();
     } else {
@@ -735,9 +759,12 @@ async function submitSingle() {
     $("submitInfo"),
     `✅ Job submitted. Job ID: <code>${data.job_id}</code><br>` +
       notes.map((n) => `<small>· ${n}</small>`).join("<br>") +
-      `<br><small>Check progress in Job History.</small>`
+      `<br><small>Live progress below; full history in the Job History tab.</small>`
   );
   $("submitInfo").className = "info success";
+
+  // Show live stage-by-stage progress right here on the submit page.
+  trackJob(data.job_id);
 }
 
 /** Multiple peptides from a CSV — one docking job per row, shared receptor. */
@@ -792,7 +819,39 @@ async function submitBatch() {
   $("submitInfo").className = failed.length ? "info" : "info success";
 }
 
+// ── Job progress rendering ────────────────────────────
+const STATUS_LABELS = {
+  pending: "⏳ Pending",
+  running: "⚙️ Running",
+  completed: "✅ Completed",
+  failed: "❌ Failed",
+};
+
+/** A small progress bar built from a job's persisted stage progress. */
+function progressBarHtml(job) {
+  const status = job.status || "pending";
+  if (status === "completed") {
+    return `<div class="progress"><div class="progress-bar done" style="width:100%"></div></div>`;
+  }
+  const p = job.progress;
+  if (!p || !p.total) {
+    // Queued but no stage has reported yet.
+    return status === "running"
+      ? `<div class="progress"><div class="progress-bar" style="width:6%"></div></div><small class="muted">Starting…</small>`
+      : "";
+  }
+  const pct = Math.max(3, Math.round((p.completed / p.total) * 100));
+  const cls = status === "failed" ? "progress-bar failed" : "progress-bar";
+  const label =
+    status === "running"
+      ? `Stage ${Math.min(p.completed + 1, p.total)}/${p.total}: ${p.current_stage}`
+      : `${p.completed}/${p.total} stages`;
+  return `<div class="progress"><div class="${cls}" style="width:${pct}%"></div></div><small class="muted">${escapeHtml(label)}</small>`;
+}
+
 // ── Jobs List ─────────────────────────────────────────
+let _jobsPollTimer = null;
+
 async function refreshJobs() {
   try {
     const data = await api("/api/jobs");
@@ -800,6 +859,7 @@ async function refreshJobs() {
 
     if (jobs.length === 0) {
       setHtml($("jobsList"), "<p class='muted'>No jobs yet</p>");
+      stopJobsPolling();
       return;
     }
 
@@ -807,31 +867,24 @@ async function refreshJobs() {
       .map((job) => {
         const created = new Date(job.created_at).toLocaleString("en-US");
         const status = job.status || "pending";
-        const statusLabel = {
-          pending: "⏳ Pending",
-          running: "⚙️ Running",
-          completed: "✅ Completed",
-          failed: "❌ Failed",
-        }[status] || status;
+        const statusLabel = STATUS_LABELS[status] || status;
 
         return `
           <div class="job-item ${status}">
             <div class="job-info">
-              <div>
+              <div style="flex:1; min-width:0">
                 <strong>${statusLabel}</strong>
                 <div class="job-id">Job ID: ${job.job_id}</div>
                 <div class="job-time">${created}</div>
+                ${progressBarHtml(job)}
+                ${status === "failed" && job.error ? `<small class="error">${escapeHtml(job.error)}</small>` : ""}
               </div>
             </div>
             <div class="job-actions">
-              <button class="secondary" onclick="showJobDetails('${job.job_id}')">
-                Details
-              </button>
               ${status === "completed" ? `
-                <button class="secondary" onclick="downloadResults('${job.job_id}')">
-                  Download
-                </button>
+                <button class="secondary" onclick="downloadResults('${job.job_id}')">⬇ Download</button>
               ` : ""}
+              <button class="danger" onclick="deleteJob('${job.job_id}')">🗑 Delete</button>
             </div>
           </div>
         `;
@@ -839,17 +892,100 @@ async function refreshJobs() {
       .join("");
 
     setHtml($("jobsList"), html);
+
+    // Auto-refresh only while something is still in flight.
+    if (jobs.some((j) => j.status === "pending" || j.status === "running")) {
+      startJobsPolling();
+    } else {
+      stopJobsPolling();
+    }
   } catch (e) {
     setHtml($("jobsList"), `<p class='error'>❌ ${e.message}</p>`);
+    stopJobsPolling();
   }
 }
 
-function showJobDetails(jobId) {
-  alert(`Job ID: ${jobId}\n(details page in progress)`);
+function startJobsPolling() {
+  if (!_jobsPollTimer) _jobsPollTimer = setInterval(refreshJobs, 3000);
 }
 
-function downloadResults(jobId) {
-  alert(`Download results for Job ${jobId}\n(download in progress)`);
+function stopJobsPolling() {
+  if (_jobsPollTimer) {
+    clearInterval(_jobsPollTimer);
+    _jobsPollTimer = null;
+  }
+}
+
+/** Download a completed job's results as a .zip (JWT sent via fetch header). */
+async function downloadResults(jobId) {
+  try {
+    const res = await fetch(apiBase() + `/api/download/${jobId}`, {
+      headers: { Authorization: `Bearer ${token()}` },
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      throw new Error(d.error || `HTTP ${res.status}`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `ppdock_${jobId}_results.zip`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    alert(`❌ Download failed: ${e.message}`);
+  }
+}
+
+/** Delete a job and its results after confirmation. */
+async function deleteJob(jobId) {
+  if (!confirm(`Delete job ${jobId}? This permanently removes its results.`)) return;
+  try {
+    await api(`/api/jobs/${jobId}`, { method: "DELETE" });
+    refreshJobs();
+  } catch (e) {
+    alert(`❌ Delete failed: ${e.message}`);
+  }
+}
+
+// ── Submit-page live progress ─────────────────────────
+let _trackTimer = null;
+
+/** Poll one job and render its live progress into the submit page panel. */
+function trackJob(jobId) {
+  const box = $("submitProgress");
+  if (!box) return;
+  show(box);
+  if (_trackTimer) clearInterval(_trackTimer);
+
+  const tick = async () => {
+    try {
+      const job = await api(`/api/jobs/${jobId}`);
+      const status = job.status || "pending";
+      const statusLabel = STATUS_LABELS[status] || status;
+      setHtml(
+        box,
+        `<div class="track-head"><strong>${statusLabel}</strong> · <code>${jobId}</code></div>` +
+          progressBarHtml(job) +
+          (status === "failed" && job.error ? `<small class="error">${escapeHtml(job.error)}</small>` : "") +
+          (status === "completed"
+            ? `<div style="margin-top:8px"><button class="secondary" onclick="downloadResults('${jobId}')">⬇ Download results</button></div>`
+            : "")
+      );
+      box.className = status === "failed" ? "info error" : status === "completed" ? "info success" : "info";
+      if (status === "completed" || status === "failed") {
+        clearInterval(_trackTimer);
+        _trackTimer = null;
+      }
+    } catch (e) {
+      // Transient polling error; keep trying on the next tick.
+    }
+  };
+  tick();
+  _trackTimer = setInterval(tick, 2500);
 }
 
 // ── Admin Panel ───────────────────────────────────────

@@ -177,18 +177,27 @@ pep3,GWWRLALKGA</pre>
           <!-- Refinement Config -->
           <fieldset>
             <legend>Refinement (Rosetta FlexPepDock)</legend>
+            <label class="checkbox-row">
+              <input id="refineEnabled" type="checkbox" />
+              Enable FlexPepDock refinement (flexible-backbone, higher accuracy, slower)
+            </label>
+            <small class="muted">
+              Off by default: the job stops after LightDock + pose filtering and clusters/ranks the
+              rigid-body poses directly — <strong>much faster</strong>. Turn this on only when you need
+              flexible-backbone refined complexes.
+            </small>
             <div class="row">
-              <label>Poses to keep for refinement
+              <label>Poses to keep (filtering)
                 <input id="retainPoses" type="number" min="1" max="500" value="10" />
               </label>
               <label>Decoys per pose
-                <input id="decoysPerPose" type="number" min="1" value="1" />
+                <input id="decoysPerPose" type="number" min="1" value="1" disabled />
               </label>
             </div>
             <small class="muted">
-              ⚠️ Rosetta recommends <strong>at least 200 decoys per pose</strong> (~3 CPU-minutes each).
-              Below 200, results carry an "under-sampled" warning and should not be used for scientific
-              conclusions.
+              ⚠️ When enabled, Rosetta recommends <strong>at least 200 decoys per pose</strong>
+              (~3 CPU-minutes each). Below 200, results carry an "under-sampled" warning and should not
+              be used for scientific conclusions.
             </small>
             <small class="muted">
               If Rosetta is not installed, this stage is skipped and noted in the manifest; no fake
@@ -208,6 +217,7 @@ pep3,GWWRLALKGA</pre>
 
           <button class="primary large" id="submitBtn">Submit job</button>
           <div class="info" id="submitInfo"></div>
+          <div id="submitProgress" hidden></div>
         </div>
       </section>
 

@@ -141,6 +141,96 @@ class TestPipelineDAG:
             # Validation should pass for valid spec
             assert manifest.stages[0].status == StageStatus.SKIPPED
 
+    def test_run_fires_on_stage_progress_callback(self, sample_job_spec, tmp_path):
+        """run() reports each stage starting then settling, in order.
+
+        This is the contract the backend relies on to persist live job
+        progress: one "running" event when a stage starts and one
+        "completed"/"failed" event when it settles, with 0-based index and the
+        total stage count.
+        """
+        from peptide_docking.dag import Stage
+
+        class _OkStage(Stage):
+            def __init__(self, name):
+                self.name = name
+
+            def validate(self, ctx):
+                pass
+
+            def run(self, ctx):
+                pass
+
+            def verify(self, ctx):
+                pass
+
+        job = JobRequest(**sample_job_spec)
+        manifest = ManifestRecord(
+            job_id=job.job_id,
+            created_at=datetime.utcnow(),
+            input_hash="h",
+            git_commit="c",
+        )
+        ctx = ExecutionContext(
+            job_spec=job,
+            working_dir=tmp_path / "work",
+            output_dir=tmp_path / "out",
+            manifest=manifest,
+        )
+
+        dag = PipelineDAG()
+        dag.add_stage(_OkStage("alpha"))
+        dag.add_stage(_OkStage("beta"))
+
+        events = []
+        dag.run(ctx, on_stage=lambda name, i, total, status: events.append((name, i, total, status)))
+
+        assert events == [
+            ("alpha", 0, 2, "running"),
+            ("alpha", 0, 2, "completed"),
+            ("beta", 1, 2, "running"),
+            ("beta", 1, 2, "completed"),
+        ]
+
+    def test_run_on_stage_reports_failure(self, sample_job_spec, tmp_path):
+        """A stage that raises emits a 'failed' event before propagating."""
+        from peptide_docking.dag import Stage
+
+        class _BoomStage(Stage):
+            name = "boom"
+
+            def validate(self, ctx):
+                pass
+
+            def run(self, ctx):
+                raise RuntimeError("kaboom")
+
+            def verify(self, ctx):
+                pass
+
+        job = JobRequest(**sample_job_spec)
+        manifest = ManifestRecord(
+            job_id=job.job_id,
+            created_at=datetime.utcnow(),
+            input_hash="h",
+            git_commit="c",
+        )
+        ctx = ExecutionContext(
+            job_spec=job,
+            working_dir=tmp_path / "work",
+            output_dir=tmp_path / "out",
+            manifest=manifest,
+        )
+        dag = PipelineDAG()
+        dag.add_stage(_BoomStage())
+
+        events = []
+        with pytest.raises(RuntimeError, match="kaboom"):
+            dag.run(ctx, on_stage=lambda *a: events.append(a))
+
+        assert ("boom", 0, 1, "running") in events
+        assert ("boom", 0, 1, "failed") in events
+
 
 class TestExecutionContext:
     """Tests for ExecutionContext."""

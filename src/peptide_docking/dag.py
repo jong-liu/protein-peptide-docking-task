@@ -186,7 +186,10 @@ class PipelineDAG:
                 ctx.manifest.errors.append(f"{stage.name}: {str(e)}")
 
     def run(
-        self, ctx: ExecutionContext, continue_on_error: bool = False
+        self,
+        ctx: ExecutionContext,
+        continue_on_error: bool = False,
+        on_stage=None,
     ) -> None:
         """
         Execute full pipeline.
@@ -194,16 +197,30 @@ class PipelineDAG:
         Args:
             ctx: Execution context
             continue_on_error: If False, stop on first error
+            on_stage: Optional progress callback invoked as
+                ``on_stage(stage_name, index, total, status)`` once when each
+                stage starts (status="running") and again when it settles
+                (status="completed"/"failed"). Lets a caller persist live
+                progress for a job without the DAG knowing how it is stored.
         """
-        for stage in self.stages:
-            stage_record = ctx.manifest.add_stage(stage.name)
+        total = len(self.stages)
+        for index, stage in enumerate(self.stages):
+            ctx.manifest.add_stage(stage.name)
+
+            if on_stage:
+                on_stage(stage.name, index, total, "running")
 
             try:
                 stage.execute(ctx)
-            except Exception as e:
+            except Exception:
+                if on_stage:
+                    on_stage(stage.name, index, total, "failed")
                 if not continue_on_error:
                     raise
                 # Continue to next stage
+            else:
+                if on_stage:
+                    on_stage(stage.name, index, total, "completed")
 
     def to_dict(self) -> dict:
         """Serialize to dict."""
@@ -638,8 +655,16 @@ class FlexPepDockStage(StubStage):
     # verify() to tell "legitimately skipped" from "ran and produced nothing".
     SKIP_WARNING = "Rosetta/FlexPepDock not installed; skipping refinement"
 
+    # Recorded when the user turned refinement off (refinement.enabled=False).
+    # Like SKIP_WARNING it marks a legitimate skip for verify(); downstream
+    # clustering/selection then fall back to the filtered LightDock poses.
+    DISABLED_NOTE = "Refinement disabled by request (refinement.enabled=False); using rigid-body poses"
+
     def validate(self, ctx: ExecutionContext) -> None:
-        """Check filtered poses exist."""
+        """Check filtered poses exist (unless refinement was turned off)."""
+        if not ctx.job_spec.refinement.enabled:
+            return  # Nothing to refine; filtered poses feed clustering directly.
+
         filtered_dir = ctx.output_dir / "filtered_poses"
         pose_files = list(filtered_dir.glob("pose_*.pdb"))
 
@@ -649,6 +674,13 @@ class FlexPepDockStage(StubStage):
     def run(self, ctx: ExecutionContext) -> None:
         """Run FlexPepDock refinement on filtered poses."""
         if ctx.dry_run:
+            return
+
+        # Opt-out: skip the (expensive) Rosetta stage entirely when the job
+        # requested no refinement. Recorded so verify() treats it as a clean
+        # skip and the report notes why no refined energies are present.
+        if not ctx.job_spec.refinement.enabled:
+            ctx.manifest.warnings.append(self.DISABLED_NOTE)
             return
 
         filtered_dir = ctx.output_dir / "filtered_poses"
@@ -731,11 +763,12 @@ class FlexPepDockStage(StubStage):
         if ctx.dry_run:
             return
 
-        # Refinement is optional only because Rosetta may be absent. When it
-        # was skipped for that reason the stage records SKIP_WARNING; without
-        # that warning, producing no refined poses means the stage silently did
-        # nothing, which must not be reported as success.
-        if self.SKIP_WARNING in ctx.manifest.warnings:
+        # Refinement is skipped either because Rosetta is absent (SKIP_WARNING)
+        # or because the job turned it off (DISABLED_NOTE). Either way the stage
+        # recorded why, and producing no refined poses is expected. Without one
+        # of those notes, no refined poses means the stage silently did nothing,
+        # which must not be reported as success.
+        if self.SKIP_WARNING in ctx.manifest.warnings or self.DISABLED_NOTE in ctx.manifest.warnings:
             return
 
         flexpeptide_dir = ctx.output_dir / "flexpeptide"

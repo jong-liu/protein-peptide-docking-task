@@ -9,6 +9,7 @@ Handles:
 
 import json
 import os
+import shutil
 import tempfile
 import uuid
 from datetime import datetime
@@ -136,6 +137,60 @@ class JobsManager:
         _write_json_atomic(self.jobs_dir / f"{job_id}.json", job)
 
         return True
+
+    def update_job_progress(
+        self,
+        job_id: str,
+        current_stage: str,
+        current_index: int,
+        total_stages: int,
+        stages: List[str],
+        completed: int,
+    ) -> bool:
+        """
+        Record live pipeline progress on the job so clients can poll it.
+
+        Args:
+            current_stage: Name of the stage now running (or last settled).
+            current_index: 0-based index of ``current_stage`` in the pipeline.
+            total_stages: Number of stages in the pipeline.
+            stages: Ordered stage names (sent once so the UI can list them).
+            completed: Number of stages that have finished.
+        """
+        job = self.get_job(job_id)
+        if not job:
+            return False
+
+        job["progress"] = {
+            "current_stage": current_stage,
+            "current_index": current_index,
+            "completed": completed,
+            "total": total_stages,
+            "stages": stages,
+            "updated_at": datetime.utcnow().isoformat(),
+        }
+        job["updated_at"] = datetime.utcnow().isoformat()
+        _write_json_atomic(self.jobs_dir / f"{job_id}.json", job)
+        return True
+
+    def delete_job(self, job_id: str) -> bool:
+        """
+        Delete a job: its spec JSON, its working directory and its results.
+
+        Returns True if the job spec existed and was removed. Result/work
+        directories are removed best-effort (ignored if absent).
+        """
+        job_path = self.jobs_dir / f"{job_id}.json"
+        existed = job_path.exists()
+        if existed:
+            job_path.unlink()
+
+        # Working dir lives at jobs_dir/<job_id>/, results at results_dir/<job_id>/.
+        for path in (self.jobs_dir / job_id, self.results_dir / job_id):
+            if path.exists():
+                shutil.rmtree(path, ignore_errors=True)
+
+        return existed
 
     def get_result_manifest(self, job_id: str) -> Optional[Dict]:
         """Retrieve result manifest (if job completed)."""

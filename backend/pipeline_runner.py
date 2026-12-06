@@ -30,6 +30,7 @@ class PipelineRunner:
         jobs_dir: str,
         results_dir: str,
         job_callback=None,
+        progress_callback=None,
         max_concurrent: Optional[int] = None,
     ):
         """
@@ -39,6 +40,9 @@ class PipelineRunner:
             jobs_dir: Directory containing job spec JSONs
             results_dir: Directory for output results
             job_callback: Callback function(job_id, status, error) for status updates
+            progress_callback: Optional callback(job_id, current_stage, index,
+                total, stages, completed) fired as each pipeline stage starts
+                and finishes, so the API can persist live progress.
             max_concurrent: Max docking jobs running at once. Defaults to the
                 MAX_CONCURRENT_JOBS env var, else 2. Each job drives CPU-heavy
                 LightDock + PyRosetta subprocesses, so a batch submission must be
@@ -47,6 +51,7 @@ class PipelineRunner:
         self.jobs_dir = Path(jobs_dir)
         self.results_dir = Path(results_dir)
         self.job_callback = job_callback
+        self.progress_callback = progress_callback
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
         self.results_dir.mkdir(parents=True, exist_ok=True)
 
@@ -154,7 +159,22 @@ class PipelineRunner:
 
             # Build and run DAG
             dag = build_default_dag()
-            dag.run(ctx)
+
+            stage_names = dag.stage_names()
+
+            def _on_stage(stage_name, index, total, status):
+                """Persist live progress; a settled stage bumps the done count."""
+                if not self.progress_callback:
+                    return
+                completed = index + 1 if status in ("completed", "failed") else index
+                try:
+                    self.progress_callback(
+                        job_id, stage_name, index, total, stage_names, completed
+                    )
+                except Exception:  # pragma: no cover - progress is best-effort
+                    logger.warning("progress callback failed for %s", job_id, exc_info=True)
+
+            dag.run(ctx, on_stage=_on_stage)
 
             # Save manifest
             manifest_path = output_dir / "manifest.json"
