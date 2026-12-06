@@ -1,35 +1,31 @@
 {
-  "job_name": "Demo Flexible Peptide Docking",
-  "description": "Configuration optimized for flexible peptide",
+  "job_id": "demo-flexible",
   "receptor": {
-    "filename": "sample-receptor.pdb",
-    "type": "pdb",
-    "chain": "A"
+    "chain": "A",
+    "source": "pdb",
+    "path": "demo/sample-receptor.pdb"
   },
   "peptide": {
-    "filename": "sample-peptide.pdb",
-    "type": "pdb",
-    "chain": "A"
+    "chain": "A",
+    "source": "pdb",
+    "path": "demo/sample-peptide.pdb"
   },
-  "parameters": {
-    "docking_algorithm": "lightdock",
-    "number_of_runs": 200,
-    "number_of_steps": 300,
-    "glowworms_per_run": 15,
-    "refine_mode": "true",
-    "receptor_flexibility": "0.0",
-    "peptide_flexibility": "0.8",
-    "allow_peptide_rotation": true
+  "binding_site_residues": null,
+  "docking": {
+    "swarms": 200,
+    "glowworms": 15,
+    "steps": 300
   },
-  "post_processing": {
-    "clustering_method": "rmsd",
-    "clustering_threshold": 2.5,
-    "top_poses": 9,
-    "scoring_method": "consensus"
+  "filtering": {
+    "retain_poses": 50
   },
-  "environment": {
-    "temperature": 310.15,
-    "ph": 7.4,
-    "ionic_strength": 0.15
+  "refinement": {
+    "decoys_per_pose": 3
+  },
+  "clustering": {
+    "peptide_rmsd_cutoff_angstrom": 2.5
+  },
+  "output": {
+    "top_complexes": 9
   }
 }

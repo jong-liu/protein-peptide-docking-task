@@ -1,42 +1,31 @@
 {
-  "job_name": "Demo Lectin-Peptide Docking",
-  "description": "Sample docking task between lectin domain and glycan-binding peptide",
+  "job_id": "demo-standard",
   "receptor": {
-    "filename": "sample-receptor.pdb",
-    "type": "pdb",
-    "description": "Lectin domain receptor",
-    "chain": "A"
+    "chain": "A",
+    "source": "pdb",
+    "path": "demo/sample-receptor.pdb"
   },
   "peptide": {
-    "filename": "sample-peptide.pdb",
-    "type": "pdb",
-    "description": "6-residue binding peptide",
-    "chain": "A"
+    "chain": "A",
+    "source": "pdb",
+    "path": "demo/sample-peptide.pdb"
   },
-  "parameters": {
-    "docking_algorithm": "lightdock",
-    "number_of_runs": 100,
-    "number_of_steps": 200,
-    "glowworms_per_run": 10,
-    "refine_mode": "true",
-    "receptor_flexibility": "0.0",
-    "peptide_flexibility": "0.5"
+  "binding_site_residues": ["A:3", "A:4", "A:5", "A:20", "A:21", "A:34", "A:35"],
+  "docking": {
+    "swarms": 100,
+    "glowworms": 10,
+    "steps": 200
   },
-  "constraints": {
-    "binding_site": {
-      "receptor_residues": [3, 4, 5, 20, 21, 34, 35],
-      "type": "attractive"
-    }
+  "filtering": {
+    "retain_poses": 50
   },
-  "post_processing": {
-    "clustering_method": "rmsd",
-    "clustering_threshold": 2.5,
-    "top_poses": 9,
-    "scoring_method": "consensus"
+  "refinement": {
+    "decoys_per_pose": 1
   },
-  "environment": {
-    "temperature": 298.15,
-    "ph": 7.4,
-    "ionic_strength": 0.15
+  "clustering": {
+    "peptide_rmsd_cutoff_angstrom": 2.5
+  },
+  "output": {
+    "top_complexes": 9
   }
 }

@@ -1,173 +1,299 @@
 {
-  "job_id": "demo-job-001",
-  "job_name": "Demo Lectin-Peptide Docking",
+  "job_id": "demo-quick",
+  "created_at": "2026-12-06T05:41:46.888006",
+  "input_hash": "103caff23b4c3d595973c613c2e0fad322aee8ee16c95bde813986bfd30be5bd",
+  "git_commit": "f1d5522de5831a1bfd2bb61961af37bb98dc7030",
   "status": "completed",
-  "submitted_at": "2026-12-05T10:00:00Z",
-  "completed_at": "2026-12-05T10:45:30Z",
-  "runtime_seconds": 2730,
-  "execution_summary": {
-    "phase": "complete",
-    "total_poses_generated": 1000,
-    "poses_after_filtering": 95,
-    "top_poses": 9
-  },
-  "docking_statistics": {
-    "algorithm": "LightDock",
-    "receptor_file": "sample-receptor.pdb",
-    "peptide_file": "sample-peptide.pdb",
-    "number_of_runs": 100,
-    "number_of_steps": 200,
-    "glowworms_per_run": 10,
-    "total_evaluations": 200000
-  },
-  "top_9_poses": [
+  "container_digest": null,
+  "tool_versions": {},
+  "artifacts": [
     {
-      "rank": 1,
-      "pose_id": "pose_0001",
-      "ligand_rmsd": 1.23,
-      "interface_rmsd": 0.89,
-      "docking_score": 95.34,
-      "refine_score": 92.11,
-      "consensus_score": 93.73,
-      "binding_energy_kcal_mol": -8.5,
-      "cluster_size": 23,
-      "representative": true,
-      "pdb_file": "top_pose_01.pdb"
+      "path": "results/demo-quick/receptor_prepared.pdb",
+      "stage": "receptor-prep",
+      "sha256": "1c6c4628a1cba78878c3029d45785bc9077be8971add916ccd0f8da0300680e2",
+      "created_at": "2026-12-06T05:41:46.888990",
+      "description": "Prepared receptor (chain A)",
+      "file_size_bytes": 3927
     },
     {
-      "rank": 2,
-      "pose_id": "pose_0045",
-      "ligand_rmsd": 1.56,
-      "interface_rmsd": 1.12,
-      "docking_score": 91.23,
-      "refine_score": 88.45,
-      "consensus_score": 89.84,
-      "binding_energy_kcal_mol": -7.8,
-      "cluster_size": 18,
-      "representative": true,
-      "pdb_file": "top_pose_02.pdb"
+      "path": "results/demo-quick/peptide_prepared.pdb",
+      "stage": "peptide-prep",
+      "sha256": "e9a1bb70829300180ad9e4d271960c6c876b17d519da4d2f5b27e4936723b101",
+      "created_at": "2026-12-06T05:41:46.889417",
+      "description": "Prepared peptide (chain A)",
+      "file_size_bytes": 3699
     },
     {
-      "rank": 3,
-      "pose_id": "pose_0092",
-      "ligand_rmsd": 2.01,
-      "interface_rmsd": 1.45,
-      "docking_score": 87.12,
-      "refine_score": 84.67,
-      "consensus_score": 85.90,
-      "binding_energy_kcal_mol": -6.9,
-      "cluster_size": 15,
-      "representative": true,
-      "pdb_file": "top_pose_03.pdb"
+      "path": "results/demo-quick/lightdock/poses/pose_001.pdb",
+      "stage": "lightdock",
+      "sha256": "5bed1ec2c7d6296a0a777aa6cc7af4496179350687e1b430b054f341cea59990",
+      "created_at": "2026-12-06T05:41:55.943942",
+      "description": "LightDock pose",
+      "file_size_bytes": 7247
     },
     {
-      "rank": 4,
-      "pose_id": "pose_0156",
-      "ligand_rmsd": 2.34,
-      "interface_rmsd": 1.78,
-      "docking_score": 83.45,
-      "refine_score": 81.23,
-      "consensus_score": 82.34,
-      "binding_energy_kcal_mol": -6.2,
-      "cluster_size": 12,
-      "representative": true,
-      "pdb_file": "top_pose_04.pdb"
+      "path": "results/demo-quick/lightdock/poses/pose_002.pdb",
+      "stage": "lightdock",
+      "sha256": "9bb3de46423f34da4c53f2d08925f69e22ee0fdc6bb8edd42ba7e766e9a50991",
+      "created_at": "2026-12-06T05:41:55.943974",
+      "description": "LightDock pose",
+      "file_size_bytes": 7247
     },
     {
-      "rank": 5,
-      "pose_id": "pose_0203",
-      "ligand_rmsd": 2.67,
-      "interface_rmsd": 2.01,
-      "docking_score": 79.56,
-      "refine_score": 77.89,
-      "consensus_score": 78.73,
-      "binding_energy_kcal_mol": -5.5,
-      "cluster_size": 10,
-      "representative": true,
-      "pdb_file": "top_pose_05.pdb"
+      "path": "results/demo-quick/lightdock/poses/pose_003.pdb",
+      "stage": "lightdock",
+      "sha256": "010d4d159903b07182bb50ea8d58f7d0c089a055e806eac130e863bd955b5a0d",
+      "created_at": "2026-12-06T05:41:55.943998",
+      "description": "LightDock pose",
+      "file_size_bytes": 7247
     },
     {
-      "rank": 6,
-      "pose_id": "pose_0267",
-      "ligand_rmsd": 2.89,
-      "interface_rmsd": 2.23,
-      "docking_score": 75.34,
-      "refine_score": 73.67,
-      "consensus_score": 74.51,
-      "binding_energy_kcal_mol": -4.8,
-      "cluster_size": 8,
-      "representative": true,
-      "pdb_file": "top_pose_06.pdb"
+      "path": "results/demo-quick/lightdock/poses/pose_004.pdb",
+      "stage": "lightdock",
+      "sha256": "492f9c6becacf70fab86a9abf746953a78cbaa436f4867abb6fae1b9959099c3",
+      "created_at": "2026-12-06T05:41:55.944022",
+      "description": "LightDock pose",
+      "file_size_bytes": 7247
     },
     {
-      "rank": 7,
-      "pose_id": "pose_0334",
-      "ligand_rmsd": 3.12,
-      "interface_rmsd": 2.45,
-      "docking_score": 71.23,
-      "refine_score": 69.45,
-      "consensus_score": 70.34,
-      "binding_energy_kcal_mol": -4.1,
-      "cluster_size": 7,
-      "representative": true,
-      "pdb_file": "top_pose_07.pdb"
+      "path": "results/demo-quick/lightdock/poses/pose_005.pdb",
+      "stage": "lightdock",
+      "sha256": "111d960b772d054c4ac88976753b81539a6295b8160a4b57a9c85464cdc45c5d",
+      "created_at": "2026-12-06T05:41:55.944052",
+      "description": "LightDock pose",
+      "file_size_bytes": 7247
     },
     {
-      "rank": 8,
-      "pose_id": "pose_0401",
-      "ligand_rmsd": 3.45,
-      "interface_rmsd": 2.67,
-      "docking_score": 67.12,
-      "refine_score": 65.23,
-      "consensus_score": 66.18,
-      "binding_energy_kcal_mol": -3.4,
-      "cluster_size": 6,
-      "representative": true,
-      "pdb_file": "top_pose_08.pdb"
+      "path": "results/demo-quick/filtered_poses/pose_000.pdb",
+      "stage": "pose-filtering",
+      "sha256": null,
+      "created_at": "2026-12-06T05:41:55.944412",
+      "description": "Filtered pose 0",
+      "file_size_bytes": 7247
     },
     {
-      "rank": 9,
-      "pose_id": "pose_0468",
-      "ligand_rmsd": 3.78,
-      "interface_rmsd": 2.89,
-      "docking_score": 63.01,
-      "refine_score": 61.12,
-      "consensus_score": 62.07,
-      "binding_energy_kcal_mol": -2.7,
-      "cluster_size": 5,
-      "representative": true,
-      "pdb_file": "top_pose_09.pdb"
+      "path": "results/demo-quick/filtered_poses/pose_001.pdb",
+      "stage": "pose-filtering",
+      "sha256": null,
+      "created_at": "2026-12-06T05:41:55.944475",
+      "description": "Filtered pose 1",
+      "file_size_bytes": 7247
+    },
+    {
+      "path": "results/demo-quick/filtered_poses/pose_002.pdb",
+      "stage": "pose-filtering",
+      "sha256": null,
+      "created_at": "2026-12-06T05:41:55.944551",
+      "description": "Filtered pose 2",
+      "file_size_bytes": 7247
+    },
+    {
+      "path": "results/demo-quick/filtered_poses/pose_003.pdb",
+      "stage": "pose-filtering",
+      "sha256": null,
+      "created_at": "2026-12-06T05:41:55.944626",
+      "description": "Filtered pose 3",
+      "file_size_bytes": 7247
+    },
+    {
+      "path": "results/demo-quick/filtered_poses/pose_004.pdb",
+      "stage": "pose-filtering",
+      "sha256": null,
+      "created_at": "2026-12-06T05:41:55.944683",
+      "description": "Filtered pose 4",
+      "file_size_bytes": 7247
+    },
+    {
+      "path": "results/demo-quick/flexpeptide/pose_001_refined.pdb",
+      "stage": "flexpeptide-dock",
+      "sha256": null,
+      "created_at": "2026-12-06T05:42:19.199634",
+      "description": "Refined pose 1 (Rosetta total_score=48.813, I_sc=-7.846874237060547)",
+      "file_size_bytes": 17219
+    },
+    {
+      "path": "results/demo-quick/flexpeptide/pose_002_refined.pdb",
+      "stage": "flexpeptide-dock",
+      "sha256": null,
+      "created_at": "2026-12-06T05:42:19.199651",
+      "description": "Refined pose 2 (Rosetta total_score=48.230, I_sc=-8.15524673461914)",
+      "file_size_bytes": 17235
+    },
+    {
+      "path": "results/demo-quick/flexpeptide/pose_003_refined.pdb",
+      "stage": "flexpeptide-dock",
+      "sha256": null,
+      "created_at": "2026-12-06T05:42:19.199661",
+      "description": "Refined pose 3 (Rosetta total_score=37.794, I_sc=-14.843143463134766)",
+      "file_size_bytes": 17271
+    },
+    {
+      "path": "results/demo-quick/flexpeptide/pose_004_refined.pdb",
+      "stage": "flexpeptide-dock",
+      "sha256": null,
+      "created_at": "2026-12-06T05:42:19.199669",
+      "description": "Refined pose 4 (Rosetta total_score=46.741, I_sc=-5.061943054199219)",
+      "file_size_bytes": 17228
+    },
+    {
+      "path": "results/demo-quick/flexpeptide/pose_005_refined.pdb",
+      "stage": "flexpeptide-dock",
+      "sha256": null,
+      "created_at": "2026-12-06T05:42:19.199676",
+      "description": "Refined pose 5 (Rosetta total_score=50.807, I_sc=-7.776298522949219)",
+      "file_size_bytes": 17253
+    },
+    {
+      "path": "results/demo-quick/flexpeptide/refinement_scores.json",
+      "stage": "flexpeptide-dock",
+      "sha256": null,
+      "created_at": "2026-12-06T05:42:19.199797",
+      "description": "FlexPepDock refinement scores",
+      "file_size_bytes": 1696
+    },
+    {
+      "path": "results/demo-quick/clustering/clusters.json",
+      "stage": "rmsd-clustering",
+      "sha256": null,
+      "created_at": "2026-12-06T05:42:19.208596",
+      "description": "Cluster assignments",
+      "file_size_bytes": 704
+    },
+    {
+      "path": "results/demo-quick/top_selection/top_selection.json",
+      "stage": "top-9-selection",
+      "sha256": null,
+      "created_at": "2026-12-06T05:42:19.208873",
+      "description": "Top N selected poses",
+      "file_size_bytes": 251
+    },
+    {
+      "path": "results/demo-quick/top_selection/poses/top_01.pdb",
+      "stage": "top-9-selection",
+      "sha256": null,
+      "created_at": "2026-12-06T05:42:19.209017",
+      "description": "Top 1 complex",
+      "file_size_bytes": 17271
+    },
+    {
+      "path": "results/demo-quick/report/ranked_poses.csv",
+      "stage": "report",
+      "sha256": null,
+      "created_at": "2026-12-06T05:42:19.209236",
+      "description": "Ranked poses CSV",
+      "file_size_bytes": 125
+    },
+    {
+      "path": "results/demo-quick/report/poses/top_01.pdb",
+      "stage": "report",
+      "sha256": null,
+      "created_at": "2026-12-06T05:42:19.209419",
+      "description": "Reported pose",
+      "file_size_bytes": 17271
+    },
+    {
+      "path": "results/demo-quick/report/summary.json",
+      "stage": "report",
+      "sha256": null,
+      "created_at": "2026-12-06T05:42:19.209510",
+      "description": "Report summary",
+      "file_size_bytes": 224
     }
   ],
-  "clustering_analysis": {
-    "total_clusters": 42,
-    "primary_cluster_size": 23,
-    "primary_cluster_rmsd_threshold": 2.5,
-    "top_cluster_rmsd_range": [0.0, 2.5]
-  },
-  "quality_metrics": {
-    "receptor_validation": "passed",
-    "peptide_validation": "passed",
-    "structure_quality": "good",
-    "coverage": "excellent"
-  },
-  "files": {
-    "input_receptor": "sample-receptor.pdb",
-    "input_peptide": "sample-peptide.pdb",
-    "top_poses_directory": "top_poses/",
-    "trajectory_file": "trajectory.nc",
-    "analysis_report": "analysis_report.pdf"
-  },
-  "environment": {
-    "temperature": 298.15,
-    "ph": 7.4,
-    "ionic_strength": 0.15
-  },
-  "computing_resources": {
-    "cpu_hours": 2.5,
-    "memory_peak_mb": 512,
-    "storage_mb": 145,
-    "node": "compute-node-01"
-  },
-  "notes": "Demo job completed successfully. All quality metrics passed. Top 9 poses represent excellent binding modes with varying binding geometries."
+  "stages": [
+    {
+      "stage_name": "input-validation",
+      "status": "completed",
+      "started_at": null,
+      "completed_at": null,
+      "error_message": null,
+      "warnings": []
+    },
+    {
+      "stage_name": "receptor-prep",
+      "status": "completed",
+      "started_at": null,
+      "completed_at": null,
+      "error_message": null,
+      "warnings": []
+    },
+    {
+      "stage_name": "peptide-prep",
+      "status": "completed",
+      "started_at": null,
+      "completed_at": null,
+      "error_message": null,
+      "warnings": []
+    },
+    {
+      "stage_name": "constraint-gen",
+      "status": "completed",
+      "started_at": null,
+      "completed_at": null,
+      "error_message": null,
+      "warnings": []
+    },
+    {
+      "stage_name": "lightdock",
+      "status": "completed",
+      "started_at": null,
+      "completed_at": null,
+      "error_message": null,
+      "warnings": []
+    },
+    {
+      "stage_name": "pose-filtering",
+      "status": "completed",
+      "started_at": null,
+      "completed_at": null,
+      "error_message": null,
+      "warnings": []
+    },
+    {
+      "stage_name": "flexpeptide-dock",
+      "status": "completed",
+      "started_at": null,
+      "completed_at": null,
+      "error_message": null,
+      "warnings": []
+    },
+    {
+      "stage_name": "scoring-qc",
+      "status": "completed",
+      "started_at": null,
+      "completed_at": null,
+      "error_message": null,
+      "warnings": []
+    },
+    {
+      "stage_name": "rmsd-clustering",
+      "status": "completed",
+      "started_at": null,
+      "completed_at": null,
+      "error_message": null,
+      "warnings": []
+    },
+    {
+      "stage_name": "top-9-selection",
+      "status": "completed",
+      "started_at": null,
+      "completed_at": null,
+      "error_message": null,
+      "warnings": []
+    },
+    {
+      "stage_name": "report",
+      "status": "completed",
+      "started_at": null,
+      "completed_at": null,
+      "error_message": null,
+      "warnings": []
+    }
+  ],
+  "warnings": [
+    "FlexPepDock ran 1 decoy(s) per pose; Rosetta recommends at least 200 for refinement. These scores exercise the protocol but are under-sampled for production conclusions."
+  ],
+  "errors": [],
+  "output_directory": "results/demo-quick",
+  "completed_at": "2026-12-06T05:42:19.209544"
 }

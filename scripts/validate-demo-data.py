@@ -33,34 +33,53 @@ def validate_pdb_file(pdb_path: str) -> bool:
         return False
 
 
-def validate_json_file(json_path: str) -> bool:
-    """验证 JSON 配置文件格式"""
+def validate_job_spec(json_path: str) -> bool:
+    """Validate a demo job spec against the real JobRequest schema."""
+    try:
+        from peptide_docking.schema import JobRequest
+
+        with open(json_path) as f:
+            data = json.load(f)
+
+        job = JobRequest(**data)
+        for role in ("receptor", "peptide"):
+            spec = getattr(job, role)
+            if spec.source.value == "pdb" and not spec.path:
+                print(f"❌ {role} source=pdb but no path: {json_path}")
+                return False
+        print(
+            f"✅ Job spec valid: {job.job_id} "
+            f"(swarms={job.docking.swarms}, top={job.output.top_complexes})"
+        )
+        return True
+    except json.JSONDecodeError as e:
+        print(f"❌ JSON parse error in {json_path}: {e}")
+        return False
+    except Exception as e:
+        print(f"❌ Invalid job spec {json_path}: {e}")
+        return False
+
+
+def validate_manifest(json_path: str) -> bool:
+    """Validate a real run manifest by its actual structure."""
     try:
         with open(json_path) as f:
             data = json.load(f)
-        
-        # 检查是否是结果清单（有 job_id）或任务配置（有 receptor）
-        if 'job_id' in data:
-            # 结果清单
-            if 'top_9_poses' in data:
-                print(f"✅ JSON file valid: Results manifest with {len(data['top_9_poses'])} poses")
-            else:
-                print(f"✅ JSON file valid: Results manifest")
-            return True
-        
-        # 检查必需字段（任务配置）
-        required = ['receptor', 'peptide', 'parameters']
-        for key in required:
+
+        for key in ("job_id", "status", "stages", "artifacts"):
             if key not in data:
-                print(f"❌ Missing required field: {key}")
+                print(f"❌ Manifest missing '{key}': {json_path}")
                 return False
-        
-        # 检查嵌套字段
-        if 'filename' not in data['receptor'] or 'filename' not in data['peptide']:
-            print(f"❌ Missing filename in receptor/peptide")
-            return False
-        
-        print(f"✅ JSON file valid: {data.get('job_name', 'Unnamed job')}")
+
+        stages = data["stages"]
+        completed = sum(1 for s in stages if s.get("status") == "completed")
+        print(
+            f"✅ Manifest '{data['job_id']}': status={data['status']}, "
+            f"{completed}/{len(stages)} stages completed, "
+            f"{len(data['artifacts'])} artifacts"
+        )
+        for warning in data.get("warnings", []):
+            print(f"   ⚠️  {warning}")
         return True
     except json.JSONDecodeError as e:
         print(f"❌ JSON parse error in {json_path}: {e}")
@@ -97,21 +116,16 @@ def validate_demo_data() -> bool:
                       'demo-job-task-high-accuracy.json', 'demo-job-task-flexible.json']:
         json_path = demo_dir / json_file
         if json_path.exists():
-            if not validate_json_file(str(json_path)):
+            if not validate_job_spec(str(json_path)):
                 all_valid = False
         else:
             print(f"⚠️  Optional file not found: {json_path}")
-    
+
     # 验证结果清单
     print("\n📋 Results Manifest:")
     manifest_path = demo_dir / 'demo-results-manifest.json'
     if manifest_path.exists():
-        if validate_json_file(str(manifest_path)):
-            with open(manifest_path) as f:
-                manifest = json.load(f)
-                top_poses = manifest.get('top_9_poses', [])
-                print(f"✅ Manifest contains {len(top_poses)} top poses")
-        else:
+        if not validate_manifest(str(manifest_path)):
             all_valid = False
     else:
         print(f"⚠️  Results manifest not found")
