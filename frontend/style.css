@@ -207,12 +207,27 @@ header .container {
   z-index: 1;
 }
 
+/* top bar: title takes the width it needs (one line), badge pinned top-right */
+header .row {
+  align-items: flex-start;
+  flex-wrap: nowrap;
+}
+header .row > div:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+header #userBadge {
+  flex: 0 0 auto;
+  min-width: unset;
+}
+
 header h1 {
   margin: 0 0 6px 0;
-  font-size: 30px;
+  font-size: 28px;
   font-weight: 800;
   letter-spacing: -0.4px;
   text-shadow: 2px 2px 0 rgba(23, 24, 58, 0.28);
+  white-space: nowrap;
 }
 
 header .subtitle {
@@ -603,7 +618,7 @@ footer p {
   .login-box { padding: 24px; }
 
   header { padding: 34px 0 30px; }
-  header h1 { font-size: 22px; }
+  header h1 { font-size: 22px; white-space: normal; }
   header::after { display: none; }
 
   .container { padding: 0 14px; }
