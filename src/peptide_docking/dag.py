@@ -8,6 +8,7 @@ Provides:
 """
 
 import json
+import shutil
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
@@ -631,6 +632,93 @@ class PoseFilteringStage(StubStage):
             raise ValueError("No filtered poses created")
 
 
+class LightDockComplexExportStage(StubStage):
+    """Stage 6b: export top-N rigid-body LightDock complexes when refinement is off.
+
+    When a job opts out of FlexPepDock refinement, the rigid-body LightDock poses
+    are the final deliverable. They are already receptor(chain A)+peptide(chain B)
+    complexes ranked best-first, so this stage copies the top
+    ``output.top_complexes`` of them into a dedicated ``lightdock_complexes/``
+    folder (plus a score index CSV). That gives the user a clean, self-contained
+    set of combined-complex PDBs without digging through the engine working dir,
+    and -- unlike the cluster-based top-selection -- it always yields up to N
+    poses rather than collapsing to one representative per cluster.
+
+    When refinement IS enabled this stage is a no-op: the refined poses are the
+    deliverable instead.
+    """
+
+    name = "lightdock-complex-export"
+    description = "Export top-N rigid-body LightDock complexes (when refinement off)"
+    OUTPUT_DIRNAME = "lightdock_complexes"
+
+    def validate(self, ctx: ExecutionContext) -> None:
+        """No prerequisites: this is a best-effort output-only stage."""
+        pass
+
+    def run(self, ctx: ExecutionContext) -> None:
+        if ctx.dry_run:
+            return
+
+        # Only emit when the job chose NOT to refine; otherwise the refined
+        # poses (not these rigid-body ones) are the deliverable.
+        if ctx.job_spec.refinement.enabled:
+            return
+
+        poses = lightdock_pose_files(ctx)  # ranked best-first, already complexes
+        if not poses:
+            ctx.manifest.warnings.append("Refinement off but no LightDock poses were available to export")
+            return
+
+        # pose filename -> LightDock score, for the index CSV.
+        scores: dict[str, float] = {}
+        ranking_file = ctx.output_dir / "lightdock" / "poses" / "ranking.json"
+        if ranking_file.is_file():
+            try:
+                for entry in json.loads(ranking_file.read_text()):
+                    pose, score = entry.get("pose"), entry.get("score")
+                    if pose is not None and score is not None:
+                        scores[pose] = score
+            except (json.JSONDecodeError, OSError):
+                pass
+
+        top_n = ctx.job_spec.output.top_complexes
+        out_dir = ctx.output_dir / self.OUTPUT_DIRNAME
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        csv_lines = ["rank,filename,source_pose,lightdock_score"]
+        selected = poses[:top_n]
+        for rank, src in enumerate(selected, start=1):
+            dst = out_dir / f"complex_{rank:02d}.pdb"
+            shutil.copyfile(src, dst)
+            score = scores.get(src.name)
+            csv_lines.append(f"{rank},{dst.name},{src.name},{'' if score is None else score}")
+            ctx.manifest.add_artifact(
+                file_path=str(dst),
+                stage=self.name,
+                description=(
+                    f"Rigid-body LightDock complex rank {rank}" + (f" (score={score})" if score is not None else "")
+                ),
+                compute_hash=False,
+            )
+
+        index_csv = out_dir / "complexes.csv"
+        index_csv.write_text("\n".join(csv_lines) + "\n")
+        ctx.manifest.add_artifact(
+            file_path=str(index_csv),
+            stage=self.name,
+            description=f"Index of {len(selected)} exported LightDock complexes",
+            compute_hash=False,
+        )
+
+    def verify(self, ctx: ExecutionContext) -> None:
+        if ctx.dry_run or ctx.job_spec.refinement.enabled:
+            return
+        # If there were poses to export, the folder must exist.
+        if lightdock_pose_files(ctx) and not (ctx.output_dir / self.OUTPUT_DIRNAME).is_dir():
+            raise ValueError("LightDock complex export produced no output folder")
+
+
 class FlexPepDockStage(StubStage):
     """Stage 7: FlexPepDock refinement."""
 
@@ -1148,7 +1236,7 @@ class ReportStage(StubStage):
 
 def build_default_dag() -> PipelineDAG:
     """
-    Build default pipeline DAG with 11 stages.
+    Build default pipeline DAG with 12 stages.
 
     Returns:
         PipelineDAG with standard protein-peptide docking workflow
@@ -1162,6 +1250,7 @@ def build_default_dag() -> PipelineDAG:
     dag.add_stage(ConstraintGenStage())
     dag.add_stage(LightDockStage())
     dag.add_stage(PoseFilteringStage())
+    dag.add_stage(LightDockComplexExportStage())
     dag.add_stage(FlexPepDockStage())
     dag.add_stage(ScoringQCStage())
     dag.add_stage(RMSDClusteringStage())

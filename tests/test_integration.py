@@ -137,20 +137,20 @@ class TestEndToEndPipeline:
         dag = build_default_dag()
         stage_names = dag.stage_names()
 
-        # Verify all 11 stages present
-        assert len(stage_names) == 11
+        # Verify all 12 stages present
+        assert len(stage_names) == 12
         assert stage_names[0] == "input-validation"
-        assert stage_names[10] == "report"
+        assert stage_names[-1] == "report"
 
     def test_dag_creation(self):
         """Test DAG creation with all stages."""
         dag = build_default_dag()
         stage_names = dag.stage_names()
 
-        # Verify all 11 stages present
-        assert len(stage_names) == 11
+        # Verify all 12 stages present
+        assert len(stage_names) == 12
         assert stage_names[0] == "input-validation"
-        assert stage_names[10] == "report"
+        assert stage_names[-1] == "report"
 
     def test_pipeline_dag_topology(self):
         """Test DAG stage ordering (topological)."""
@@ -164,6 +164,7 @@ class TestEndToEndPipeline:
             "constraint-gen",
             "lightdock",
             "pose-filtering",
+            "lightdock-complex-export",
             "flexpeptide-dock",
             "scoring-qc",
             "rmsd-clustering",

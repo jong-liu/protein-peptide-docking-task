@@ -109,9 +109,12 @@ class TestPipelineDAG:
         """Get ordered stage names."""
         dag = build_default_dag()
         names = dag.stage_names()
-        assert len(names) == 11
+        assert len(names) == 12
         assert names[0] == "input-validation"
         assert names[-1] == "report"
+        # The rigid-body complex export sits between pose filtering and refinement.
+        assert names.index("lightdock-complex-export") == names.index("pose-filtering") + 1
+        assert names.index("lightdock-complex-export") < names.index("flexpeptide-dock")
 
     def test_dag_dry_run(self, sample_job_spec):
         """Execute DAG in dry-run mode."""
@@ -137,9 +140,80 @@ class TestPipelineDAG:
             dag.dry_run(ctx)
 
             # Check stages were added to manifest
-            assert len(manifest.stages) == 11
+            assert len(manifest.stages) == 12
             # Validation should pass for valid spec
             assert manifest.stages[0].status == StageStatus.SKIPPED
+
+    def _seed_lightdock_poses(self, output_dir, n=12):
+        """Create n ranked LightDock complex poses + ranking.json."""
+        poses_dir = output_dir / "lightdock" / "poses"
+        poses_dir.mkdir(parents=True, exist_ok=True)
+        ranking = []
+        for i in range(1, n + 1):
+            name = f"pose_{i:03d}.pdb"
+            (poses_dir / name).write_text(
+                "ATOM      1  CA  ALA A   1       0.000   0.000   0.000  1.00  0.00           C\n"
+                "ATOM      2  CA  GLY B   1       1.000   1.000   1.000  1.00  0.00           C\n"
+                "END\n"
+            )
+            ranking.append({"pose": name, "score": float(100 - i)})
+        import json as _json
+
+        (poses_dir / "ranking.json").write_text(_json.dumps(ranking))
+
+    def test_lightdock_export_runs_when_refinement_disabled(self, sample_job_spec, tmp_path):
+        """refinement off -> top-N ranked LightDock complexes land in a folder."""
+        from peptide_docking.dag import LightDockComplexExportStage
+
+        output_dir = tmp_path / "out"
+        output_dir.mkdir(parents=True)
+        self._seed_lightdock_poses(output_dir, n=12)
+
+        spec = sample_job_spec.copy()
+        spec["refinement"] = {"enabled": False}
+        spec["output"] = {"top_complexes": 9}
+        job = JobRequest(**spec)
+        manifest = ManifestRecord(job_id=job.job_id, created_at=datetime.utcnow(), input_hash="h", git_commit="c")
+        ctx = ExecutionContext(job_spec=job, working_dir=tmp_path / "w", output_dir=output_dir, manifest=manifest)
+
+        stage = LightDockComplexExportStage()
+        stage.validate(ctx)
+        stage.run(ctx)
+        stage.verify(ctx)
+
+        folder = output_dir / LightDockComplexExportStage.OUTPUT_DIRNAME
+        complexes = sorted(folder.glob("complex_*.pdb"))
+        assert len(complexes) == 9  # capped at top_complexes, not all 12
+        assert (folder / "complex_01.pdb").exists()
+        assert (folder / "complex_09.pdb").exists()
+        # Index CSV present with a header + 9 rows.
+        rows = (folder / "complexes.csv").read_text().strip().splitlines()
+        assert rows[0] == "rank,filename,source_pose,lightdock_score"
+        assert len(rows) == 1 + 9
+        # Best pose (pose_001, highest score) maps to complex_01.
+        assert "pose_001.pdb" in rows[1]
+        # Exported files are still receptor(A)+peptide(B) complexes.
+        chains = {line[21] for line in (folder / "complex_01.pdb").read_text().splitlines() if line.startswith("ATOM")}
+        assert chains == {"A", "B"}
+
+    def test_lightdock_export_noop_when_refinement_enabled(self, sample_job_spec, tmp_path):
+        """refinement on -> export is a no-op (refined poses are the deliverable)."""
+        from peptide_docking.dag import LightDockComplexExportStage
+
+        output_dir = tmp_path / "out"
+        output_dir.mkdir(parents=True)
+        self._seed_lightdock_poses(output_dir, n=5)
+
+        spec = sample_job_spec.copy()
+        spec["refinement"] = {"enabled": True}
+        job = JobRequest(**spec)
+        manifest = ManifestRecord(job_id=job.job_id, created_at=datetime.utcnow(), input_hash="h", git_commit="c")
+        ctx = ExecutionContext(job_spec=job, working_dir=tmp_path / "w", output_dir=output_dir, manifest=manifest)
+
+        stage = LightDockComplexExportStage()
+        stage.run(ctx)
+        stage.verify(ctx)
+        assert not (output_dir / LightDockComplexExportStage.OUTPUT_DIRNAME).exists()
 
     def test_run_fires_on_stage_progress_callback(self, sample_job_spec, tmp_path):
         """run() reports each stage starting then settling, in order.
