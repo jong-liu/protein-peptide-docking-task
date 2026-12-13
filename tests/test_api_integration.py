@@ -161,6 +161,38 @@ class TestHealth:
         assert "version" in data
 
 
+class TestStaticFrontend:
+    """The frontend is served from the same origin as the API."""
+
+    def test_root_serves_index_html(self, api_client):
+        """GET / returns the frontend index page, not a 404."""
+        response = api_client.get("/")
+        assert response.status_code == 200
+        assert "text/html" in response.content_type
+        assert b"<html" in response.data.lower()
+
+    def test_static_asset_served(self, api_client):
+        """A frontend asset like app.js is served at its root path."""
+        response = api_client.get("/app.js")
+        assert response.status_code == 200
+
+    def test_api_not_shadowed_by_static(self, api_client):
+        """The catch-all static route must not swallow /api/* endpoints."""
+        response = api_client.get("/api/health")
+        assert response.status_code == 200
+        assert response.json["status"] == "ok"
+
+    def test_unknown_api_path_404s(self, api_client):
+        """An /api/ path with no route 404s rather than serving a file."""
+        response = api_client.get("/api/does-not-exist")
+        assert response.status_code == 404
+
+    def test_path_traversal_blocked(self, api_client):
+        """safe_join must reject attempts to escape the frontend directory."""
+        response = api_client.get("/../backend/api_server.py")
+        assert response.status_code == 404
+
+
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # Tests: Authentication
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

@@ -33,7 +33,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from flask import Flask, jsonify, request, send_file
+from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 from flask_cors import CORS
 from dotenv import load_dotenv
 
@@ -101,6 +101,12 @@ LOGS_DIR = os.environ.get("LOGS_DIR", "./logs")
 # Repository root; relative job-input paths (e.g. the bundled "demo/...") are
 # resolved against it, not against the server's working directory.
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+# Static frontend served from the same origin as the API, so visiting
+# https://ppdock.biobug.ai/ shows the UI and /api/* is the backend — one origin,
+# no CORS between them. (GitHub Pages remains a valid second home for the same
+# files; the frontend's API base is absolute, so it works from either origin.)
+FRONTEND_DIR = REPO_ROOT / "frontend"
 
 ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "admin")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin")
@@ -697,6 +703,23 @@ def admin_approve_user(username):
     except Exception as e:
         logger.error(f"Admin approve user error: {e}")
         return jsonify({"error": str(e)}), 500
+
+
+# ── Static frontend ───────────────────────────────────
+# Registered after every /api/* route. Werkzeug ranks fixed rules above the
+# greedy <path:...> converter, so these never shadow the API; the guard below is
+# belt-and-braces. send_from_directory uses safe_join, so "../" traversal 404s.
+
+@app.route("/")
+def serve_index():
+    return send_from_directory(FRONTEND_DIR, "index.html")
+
+
+@app.route("/<path:filename>")
+def serve_frontend(filename):
+    if filename.startswith("api/"):
+        abort(404)
+    return send_from_directory(FRONTEND_DIR, filename)
 
 
 # ── Error handlers ────────────────────────────────────
