@@ -581,6 +581,7 @@ const MAX_BATCH_PEPTIDES = 50;
 async function resolveReceptor() {
   const notes = [];
   let receptor;
+  let displayId = "";
 
   if (!$("receptor-id-input").hidden) {
     const pdbId = $("receptorPdbId").value.trim().toUpperCase();
@@ -604,6 +605,7 @@ async function resolveReceptor() {
         atom_records: receptor.info.atom_records,
       };
     }
+    displayId = pdbId;
     notes.push(
       `Receptor: PDB ${pdbId} from RCSB (${receptor.info.atom_records} atoms` +
         (receptor.chains.length ? `, chains ${receptor.chains.join("/")}` : "") + ")"
@@ -613,6 +615,7 @@ async function resolveReceptor() {
       fileEl: $("receptorFile"),
       label: "Receptor",
     });
+    displayId = (receptor.info.filename || "").replace(/\.pdb$/i, "");
     notes.push(`Receptor: ${receptor.info.filename} (${receptor.info.atom_records} atoms)`);
   }
 
@@ -625,7 +628,7 @@ async function resolveReceptor() {
   if (chainResolved.note) notes.push(`⚠️ ${chainResolved.note}`);
   notes.push(`Receptor chain: ${chainResolved.chain} → isolated and used as Chain A`);
 
-  return { spec: { ...receptor.spec, chain: chainResolved.chain }, notes };
+  return { spec: { ...receptor.spec, chain: chainResolved.chain }, notes, id: displayId };
 }
 
 /** Docking/filtering/refinement/output config + optional binding-site block. */
@@ -740,13 +743,16 @@ async function submitSingle() {
   const peptideChain = $("peptideChain").value.trim() || "B";
   const { config, notes: cfgNotes } = buildConfig();
 
+  const jobName = $("jobName").value.trim();
   const spec = {
     receptor: receptor.spec,
     peptide: { source: "sequence", sequence: seq, chain: peptideChain },
     ...config,
   };
+  if (jobName) spec.job_name = jobName;
 
   const notes = [
+    `Job name: ${jobName || `(blank → receptor ID "${receptor.id}")`}`,
     ...receptor.notes,
     `Peptide: ${seq} (${seq.length} residues, extended conformer built server-side, chain ${peptideChain})`,
     ...cfgNotes,
@@ -785,6 +791,10 @@ async function submitBatch() {
   const receptor = await resolveReceptor();
   const { config, notes: cfgNotes } = buildConfig();
 
+  // Shared receptor across the batch, so a blank job name defaults to the
+  // receptor ID; the peptide's CSV name is appended to keep rows distinct.
+  const jobNameBase = $("jobName").value.trim() || receptor.id;
+
   const results = [];
   for (let i = 0; i < peptides.length; i++) {
     const p = peptides[i];
@@ -794,6 +804,7 @@ async function submitBatch() {
       peptide: { source: "sequence", sequence: p.sequence, chain: peptideChain },
       ...config,
     };
+    if (jobNameBase) spec.job_name = `${jobNameBase} - ${p.name}`;
     try {
       const data = await api("/api/jobs", { method: "POST", body: JSON.stringify(spec) });
       results.push({ name: p.name, job_id: data.job_id, ok: true });
@@ -873,7 +884,8 @@ async function refreshJobs() {
           <div class="job-item ${status}">
             <div class="job-info">
               <div style="flex:1; min-width:0">
-                <strong>${statusLabel}</strong>
+                <strong>${escapeHtml(job.job_name || job.job_id)}</strong>
+                <span class="badge ${status}">${statusLabel}</span>
                 <div class="job-id">Job ID: ${job.job_id}</div>
                 <div class="job-time">${created}</div>
                 ${progressBarHtml(job)}

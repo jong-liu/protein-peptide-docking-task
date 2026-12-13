@@ -9,12 +9,41 @@ Handles:
 
 import json
 import os
+import re
 import shutil
 import tempfile
 import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
+
+# Stored uploads are named "<12-hex>_<original-stem>.pdb" (see backend/uploads.py).
+# Strip that random prefix when deriving a display name from a receptor path.
+_UPLOAD_PREFIX = re.compile(r"^[0-9a-f]{12}_")
+
+
+def derive_job_name(job_spec: Dict) -> str:
+    """Resolve a job's display name.
+
+    Uses the caller-supplied ``job_name`` when present and non-blank; otherwise
+    falls back to the receptor's identity — the PDB ID for a fetched structure,
+    or the uploaded file's stem — so a job is never shown as a bare UUID.
+    """
+    supplied = (job_spec.get("job_name") or "").strip()
+    if supplied:
+        return supplied
+
+    receptor = job_spec.get("receptor") or {}
+    path = receptor.get("path")
+    if path:
+        stem = Path(path).name
+        if stem.lower().endswith(".pdb"):
+            stem = stem[:-4]
+        stem = _UPLOAD_PREFIX.sub("", stem).strip()
+        if stem:
+            return stem.upper() if len(stem) == 4 else stem
+
+    return job_spec.get("job_id", "")
 
 
 def _write_json_atomic(path: Path, data: Dict) -> None:
@@ -65,8 +94,14 @@ class JobsManager:
         # this, every submitted job failed validation immediately.
         job_spec = {**job_spec, "job_id": job_id}
 
+        # Resolve the display name now (receptor ID fallback when blank) and keep
+        # it both top-level, for cheap listing, and inside the validated spec.
+        job_name = derive_job_name(job_spec)
+        job_spec["job_name"] = job_name
+
         job_data = {
             "job_id": job_id,
+            "job_name": job_name,
             "user_id": user_id,
             "created_at": datetime.utcnow().isoformat(),
             "status": "pending",

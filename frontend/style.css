@@ -576,6 +576,11 @@ footer p {
   color: #b45309;
 }
 
+.badge.running {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
 .badge.approved,
 .badge.completed {
   background: #dcfce7;

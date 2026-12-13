@@ -136,6 +136,10 @@ class JobRequest(BaseModel):
     )
 
     job_id: str = Field(description="Unique job identifier")
+    job_name: Optional[str] = Field(
+        default=None,
+        description="Human-friendly job label; falls back to the receptor ID when blank",
+    )
     receptor: ReceptorSpec = Field(description="Receptor (protein) specification")
     peptide: PeptideSpec = Field(description="Peptide (ligand) specification")
 

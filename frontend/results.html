@@ -41,6 +41,10 @@
           <h2>Job Info</h2>
           <div class="info-grid">
             <div>
+              <strong>Job name</strong>
+              <span id="jobName"></span>
+            </div>
+            <div>
               <strong>Job ID</strong>
               <code id="jobId"></code>
             </div>
@@ -273,6 +277,7 @@
         currentResults = data;
 
         // Display job info
+        document.getElementById("jobName").textContent = data.job_name || currentJobId;
         document.getElementById("jobId").textContent = currentJobId;
         document.getElementById("jobStatus").textContent = data.status;
         document.getElementById("jobStatus").className = "badge " + data.status;

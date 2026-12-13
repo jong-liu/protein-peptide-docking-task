@@ -654,6 +654,7 @@ def get_results(job_id):
         return jsonify(
             {
                 "job_id": job_id,
+                "job_name": job.get("job_name") or job_id,
                 "status": "completed",
                 "manifest": manifest,
                 "files": files,

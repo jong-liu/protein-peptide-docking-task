@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Protein-Peptide Docking Platform</title>
-  <link rel="stylesheet" href="./style.css?v=20261207b" />
+  <link rel="stylesheet" href="./style.css?v=20261213a" />
 </head>
 <body>
   <!-- Login overlay -->
@@ -71,6 +71,19 @@
       <section id="submitTab" class="tab-content">
         <div class="card">
           <h2>Submit a New Docking Job</h2>
+
+          <!-- Job name -->
+          <fieldset>
+            <legend>Job name</legend>
+            <label>
+              <input id="jobName" type="text" maxlength="80"
+                     placeholder="Optional — defaults to the receptor ID" />
+            </label>
+            <small class="muted">
+              A label to recognise this run in Job History. Leave blank to use the
+              receptor's PDB ID (or uploaded file name) once the job is created.
+            </small>
+          </fieldset>
 
           <!-- Receptor Input -->
           <fieldset>
@@ -243,6 +256,6 @@ pep3,GWWRLALKGA</pre>
     </footer>
   </div>
 
-  <script src="./app.js?v=20261207b"></script>
+  <script src="./app.js?v=20261213a"></script>
 </body>
 </html>
