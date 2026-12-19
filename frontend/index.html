@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Protein-Peptide Docking Platform</title>
-  <link rel="stylesheet" href="./style.css?v=20261213a" />
+  <link rel="stylesheet" href="./style.css?v=20261219a" />
 </head>
 <body>
   <!-- Login overlay -->
@@ -185,6 +185,16 @@ pep3,GWWRLALKGA</pre>
                   title="Search depth: number of GSO optimization steps per swarm — more means better convergence. Cost ≈ Swarms × Glowworms × Steps." />
               </label>
             </div>
+            <label class="checkbox-row">
+              <input id="useAnm" type="checkbox" checked />
+              Peptide backbone flexibility (ANM)
+            </label>
+            <small class="muted">
+              On by default. Models the peptide backbone as an elastic network and samples its
+              collective normal modes during docking, so the flexible peptide is not treated as a
+              rigid body. Recommended for peptides; turn off for a faster rigid-body search. The
+              number of modes is capped automatically for very short peptides.
+            </small>
           </fieldset>
 
           <!-- Refinement Config -->
@@ -256,6 +266,6 @@ pep3,GWWRLALKGA</pre>
     </footer>
   </div>
 
-  <script src="./app.js?v=20261213a"></script>
+  <script src="./app.js?v=20261219a"></script>
 </body>
 </html>

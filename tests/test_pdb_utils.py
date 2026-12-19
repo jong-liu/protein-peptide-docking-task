@@ -6,6 +6,7 @@ from peptide_docking.pdb_utils import (
     PDBFormatError,
     chain_ids,
     count_atoms,
+    count_ca,
     find_concatenation_boundary,
     is_hydrogen,
     normalize_complex,
@@ -32,6 +33,11 @@ def complex_pdb(tmp_path):
 
 def test_count_atoms(complex_pdb):
     assert count_atoms(complex_pdb) == 5
+
+
+def test_count_ca(complex_pdb):
+    # Two CA atoms in the fixture (one per residue), out of five total atoms.
+    assert count_ca(complex_pdb) == 2
 
 
 def test_chain_ids_before_normalization(complex_pdb):

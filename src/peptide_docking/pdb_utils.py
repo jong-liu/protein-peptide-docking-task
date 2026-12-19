@@ -326,6 +326,22 @@ def count_atoms(pdb_file: Union[str, Path]) -> int:
     return sum(1 for line in Path(pdb_file).read_text().splitlines() if _is_coord_record(line))
 
 
+def count_ca(pdb_file: Union[str, Path]) -> int:
+    """
+    Count C-alpha atoms in a PDB file -- one per standard amino-acid residue.
+
+    LightDock's ANM builds its elastic network from CA atoms (one node per
+    residue), so this is the residue count that bounds how many non-trivial
+    normal modes exist (3N-6). Used to clamp the requested ANM mode count for
+    short peptides, where asking for more modes than exist makes ProDy fail.
+    """
+    return sum(
+        1
+        for line in Path(pdb_file).read_text().splitlines()
+        if _is_coord_record(line) and line[_ATOM_NAME].strip().upper() == "CA"
+    )
+
+
 def chain_ids(pdb_file: Union[str, Path]) -> list[str]:
     """Return the distinct chain ids in a PDB file, in order of appearance."""
     seen: list[str] = []

@@ -6,8 +6,9 @@ Provides subprocess orchestration for LightDock docking runs.
 The commands here follow LightDock 0.9.x's actual command-line interface, which
 was verified against an installed engine:
 
-    lightdock3_setup.py <receptor.pdb> <ligand.pdb> -s <swarms> -g <glowworms>
-    lightdock3.py setup.json <steps> -c <cores>
+    lightdock3_setup.py <receptor.pdb> <ligand.pdb> -s <swarms> -g <glowworms> \
+        --seed_points <seed> [-anm -al <lig_modes> -ar <rec_modes> --seed_anm <seed>]
+    lightdock3.py setup.json <steps> -c <cores> --seed <seed>
     # then, inside each swarm_N directory:
     lgd_generate_conformations.py ../receptor.pdb ../ligand.pdb gso_<steps>.out <glowworms>
     lgd_cluster_bsas.py gso_<steps>.out
@@ -38,7 +39,7 @@ import subprocess
 from pathlib import Path
 from typing import Optional
 
-from peptide_docking.pdb_utils import count_atoms, normalize_complex, strip_for_dfire
+from peptide_docking.pdb_utils import count_atoms, count_ca, normalize_complex, strip_for_dfire
 from peptide_docking.schema import DockingConfig
 
 
@@ -260,6 +261,99 @@ class LightDockRunner:
     def _local_peptide(self) -> Path:
         return self.working_dir / PEPTIDE_LOCAL_NAME
 
+    @staticmethod
+    def _clamp_anm_modes(pdb: Path, requested: int) -> int:
+        """
+        Clamp an ANM mode request to the number the structure can actually yield.
+
+        LightDock builds its ANM from CA atoms (one node per residue) and, for a
+        connected set of ``N`` nodes, ProDy returns ``3N - 6`` non-trivial modes
+        (verified: 6 CA -> 12). Asking for more than exist crashes LightDock
+        before it can pad -- it multiplies a ``(…, requested)`` array by a
+        ``(calculated,)`` one -- so the request must never exceed ``3N - 6``.
+        This matters for the peptide (few residues) and for an unusually small
+        uploaded receptor; a real receptor's ceiling is far above the default.
+        """
+        n_residues = count_ca(pdb)
+        available = max(1, 3 * n_residues - 6)
+        return max(1, min(requested, available))
+
+    def _anm_ligand_modes(self) -> int:
+        """ANM modes for the peptide, clamped. Reads the stripped working copy
+        when present (exactly the residues LightDock sees), else the input."""
+        source = self._local_peptide if self._local_peptide.is_file() else self.peptide_pdb
+        return self._clamp_anm_modes(source, self.config.anm_lig)
+
+    def _anm_receptor_modes(self) -> int:
+        """ANM modes for the receptor, clamped. A real receptor is large enough
+        that this returns the configured value unchanged; the clamp only bites
+        for an unusually small structure."""
+        source = self._local_receptor if self._local_receptor.is_file() else self.receptor_pdb
+        return self._clamp_anm_modes(source, self.config.anm_rec)
+
+    def _build_setup_args(self, restraints_file: Optional[Path]) -> list[str]:
+        """
+        Assemble the ``lightdock3_setup.py`` argument list.
+
+        Pure (no side effects beyond reading the restraints/peptide files) so it
+        can be asserted on directly in tests, where running the real engine is
+        neither possible nor desirable.
+        """
+        args = [
+            RECEPTOR_LOCAL_NAME,
+            PEPTIDE_LOCAL_NAME,
+            "-s",
+            str(self.config.swarms),
+            "-g",
+            str(self.config.glowworms),
+            # Fix the stochastic starting-point placement so a given input maps
+            # to a deterministic set of swarms (the project's "deterministic
+            # Top 9" contract).
+            "--seed_points",
+            str(self.config.seed),
+        ]
+
+        # Backbone flexibility. Without this the peptide docks as a rigid body,
+        # which cannot reach a bound backbone that differs from the free-state
+        # starting conformer -- the core reason a dedicated peptide protocol
+        # exists. anm_lig is clamped to the modes a short peptide can support.
+        if self.config.use_anm:
+            args += [
+                "-anm",
+                "-al",
+                str(self._anm_ligand_modes()),
+                "-ar",
+                str(self._anm_receptor_modes()),
+                "--seed_anm",
+                str(self.config.seed),
+            ]
+
+        if restraints_file is not None:
+            restraints_file = Path(restraints_file)
+            if not restraints_file.is_file():
+                raise LightDockError(f"Restraints file not found: {restraints_file}")
+            args += ["-r", str(restraints_file.resolve())]
+
+            # With restraints, LightDock ignores -s and instead keeps up to
+            # swarms_per_restraint swarms around each restrained residue
+            # (default 20). Left alone, a 2-swarm request became 60 swarms — a
+            # 30x compute blow-up. Scale -spr so the total tracks the configured
+            # budget instead.
+            num_restraints = sum(
+                1 for line in restraints_file.read_text().splitlines() if line.strip().startswith(("R ", "L "))
+            )
+            if num_restraints:
+                # Floor of 2: with one swarm per restraint the surface-point
+                # convex hull can be left with 3 points, and Qhull needs 4
+                # ("not enough points(3) to construct initial simplex"). The
+                # resulting total can still exceed config.swarms when there are
+                # few restrained residues; analyze() reports the count that was
+                # actually run as "num_swarms".
+                per_restraint = max(2, -(-self.config.swarms // num_restraints))  # ceil division
+                args += ["-spr", str(per_restraint)]
+
+        return args
+
     def setup(self, restraints_file: Optional[Path] = None) -> None:
         """
         Set up the LightDock simulation.
@@ -291,37 +385,9 @@ class LightDockRunner:
             "peptide": peptide_strip,
         }
 
-        args = [
-            RECEPTOR_LOCAL_NAME,
-            PEPTIDE_LOCAL_NAME,
-            "-s",
-            str(self.config.swarms),
-            "-g",
-            str(self.config.glowworms),
-        ]
-        if restraints_file is not None:
-            restraints_file = Path(restraints_file)
-            if not restraints_file.is_file():
-                raise LightDockError(f"Restraints file not found: {restraints_file}")
-            args += ["-r", str(restraints_file.resolve())]
-
-            # With restraints, LightDock ignores -s and instead keeps up to
-            # swarms_per_restraint swarms around each restrained residue
-            # (default 20). Left alone, a 2-swarm request became 60 swarms — a
-            # 30x compute blow-up. Scale -spr so the total tracks the configured
-            # budget instead.
-            num_restraints = sum(
-                1 for line in restraints_file.read_text().splitlines() if line.strip().startswith(("R ", "L "))
-            )
-            if num_restraints:
-                # Floor of 2: with one swarm per restraint the surface-point
-                # convex hull can be left with 3 points, and Qhull needs 4
-                # ("not enough points(3) to construct initial simplex"). The
-                # resulting total can still exceed config.swarms when there are
-                # few restrained residues; analyze() reports the count that was
-                # actually run as "num_swarms".
-                per_restraint = max(2, -(-self.config.swarms // num_restraints))  # ceil division
-                args += ["-spr", str(per_restraint)]
+        # Built after stripping so _anm_ligand_modes() counts the residues
+        # LightDock will actually see.
+        args = self._build_setup_args(restraints_file)
 
         self._exec(SETUP_SCRIPT, args, self.working_dir, timeout=600, what="setup")
 
@@ -348,6 +414,10 @@ class LightDockRunner:
                 str(self.config.steps),
                 "-c",
                 str(self.config.max_workers),
+                # Fix the GSO seed too, so the glowworm search is reproducible on
+                # top of the deterministic starting points from setup().
+                "--seed",
+                str(self.config.seed),
             ],
             self.working_dir,
             timeout=7200,  # 2 hours

@@ -92,6 +92,101 @@ class TestLightDockRunner:
         assert runner.working_dir.exists()
 
 
+class TestSetupArguments:
+    """Tests for the lightdock3_setup.py argument construction (ANM + seeds).
+
+    These assert on _build_setup_args / _anm_ligand_modes directly: they are
+    pure and need no installed engine. The test peptide fixture has 3 residues,
+    so its ANM mode ceiling is 3*3 - 6 = 3.
+    """
+
+    @staticmethod
+    def _runner(tmp_path, **docking_overrides):
+        receptor = Path(__file__).parent / "fixtures" / "test_receptor.pdb"
+        peptide = Path(__file__).parent / "fixtures" / "test_peptide.pdb"
+        config = DockingConfig(swarms=2, glowworms=3, steps=5, **docking_overrides)
+        return LightDockRunner(receptor, peptide, config, tmp_path)
+
+    def test_anm_enabled_by_default(self, tmp_path):
+        """A default peptide run enables ANM backbone flexibility.
+
+        Both fixtures have 3 CA atoms, so the 10-mode default clamps to the
+        3*3-6 = 3 modes such a tiny structure supports -- for both partners.
+        """
+        runner = self._runner(tmp_path, seed=42)
+        args = runner._build_setup_args(None)
+
+        assert "-anm" in args
+        assert args[args.index("-al") + 1] == "3"
+        assert args[args.index("-ar") + 1] == "3"
+        # Determinism seeds are always passed, ANM seed only with ANM.
+        assert args[args.index("--seed_points") + 1] == "42"
+        assert args[args.index("--seed_anm") + 1] == "42"
+
+    def test_receptor_anm_not_clamped_when_large_enough(self, tmp_path, monkeypatch):
+        """A receptor with plenty of residues keeps the configured mode count."""
+        from peptide_docking.adapters import lightdock as ld
+
+        runner = self._runner(tmp_path, anm_rec=10)
+        # Pretend the receptor has 100 residues (3*100-6 = 294 >> 10).
+        monkeypatch.setattr(ld, "count_ca", lambda pdb: 100)
+        assert runner._anm_receptor_modes() == 10
+
+    def test_anm_can_be_disabled(self, tmp_path):
+        """use_anm=False falls back to rigid-body docking, seed still fixed."""
+        runner = self._runner(tmp_path, use_anm=False, seed=7)
+        args = runner._build_setup_args(None)
+
+        assert "-anm" not in args
+        assert "-al" not in args
+        assert "-ar" not in args
+        assert "--seed_anm" not in args
+        # Starting-point determinism is independent of ANM.
+        assert args[args.index("--seed_points") + 1] == "7"
+
+    def test_anm_modes_clamped_to_short_peptide(self, tmp_path):
+        """A 10-mode request is capped at the 3 modes a 3-residue peptide has."""
+        runner = self._runner(tmp_path, anm_lig=10)
+        assert runner._anm_ligand_modes() == 3
+        args = runner._build_setup_args(None)
+        assert args[args.index("-al") + 1] == "3"
+
+    def test_anm_modes_respects_smaller_request(self, tmp_path):
+        """A request below the ceiling is passed through unchanged."""
+        runner = self._runner(tmp_path, anm_lig=2)
+        assert runner._anm_ligand_modes() == 2
+
+
+class TestRunArguments:
+    """Tests for the lightdock3.py run invocation."""
+
+    def test_run_passes_gso_seed(self, tmp_path, monkeypatch):
+        """run() fixes the GSO seed for a reproducible glowworm search."""
+        receptor = Path(__file__).parent / "fixtures" / "test_receptor.pdb"
+        peptide = Path(__file__).parent / "fixtures" / "test_peptide.pdb"
+        config = DockingConfig(swarms=2, glowworms=3, steps=5, seed=123)
+        runner = LightDockRunner(receptor, peptide, config, tmp_path)
+
+        # run() requires setup.json to exist; its contents are not read here.
+        (tmp_path / "setup.json").write_text("{}")
+
+        captured: list = []
+
+        def fake_exec(script, args, cwd, timeout, what):
+            captured.append((script, args))
+
+        monkeypatch.setattr(runner, "_exec", fake_exec)
+        runner.run()
+
+        assert captured, "run() did not invoke the engine"
+        _script, args = captured[0]
+        assert "--seed" in args
+        assert args[args.index("--seed") + 1] == "123"
+        # Positional contract preserved: setup file then step count.
+        assert args[0] == "setup.json"
+        assert args[1] == "5"
+
+
 class TestPeptidePrepStage:
     """Tests for PeptidePrepStage in DAG."""
 

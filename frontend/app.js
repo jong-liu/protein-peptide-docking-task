@@ -639,6 +639,9 @@ function buildConfig() {
       swarms: intField("swarms", 10),
       glowworms: intField("glowworms", 5),
       steps: intField("steps", 100),
+      // Peptide backbone flexibility (LightDock ANM). On by default; the server
+      // caps the mode count for short peptides.
+      use_anm: $("useAnm") ? $("useAnm").checked : true,
     },
     filtering: { retain_poses: intField("retainPoses", 10) },
     refinement: {
@@ -650,6 +653,11 @@ function buildConfig() {
   if (!config.refinement.enabled) {
     notes.push("Refinement OFF — ranking rigid-body LightDock poses (faster, no FlexPepDock)");
   }
+  notes.push(
+    config.docking.use_anm
+      ? "Peptide backbone flexibility: ON (ANM)"
+      : "Peptide backbone flexibility: OFF (rigid-body docking)"
+  );
 
   const constraint = $("bindingSite").value.trim();
   if (constraint) {

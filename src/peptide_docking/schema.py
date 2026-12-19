@@ -71,6 +71,41 @@ class DockingConfig(BaseModel):
     steps: int = Field(default=200, ge=1, description="Simulation steps")
     max_workers: int = Field(default=4, ge=1, description="Max parallel workers")
 
+    # Peptides are flexible: their bound backbone differs from any free-state
+    # starting conformer, so rigid-body docking rarely reaches it. LightDock
+    # models backbone flexibility with an Anisotropic Network Model (ANM, the
+    # -anm flag), sampling collective normal modes during the global search.
+    # This is the mechanism its own DNA/RNA flexibility tutorials use, and it is
+    # the single most important setting for a *peptide* run -- hence default on.
+    use_anm: bool = Field(
+        default=True,
+        description=(
+            "Enable LightDock ANM backbone flexibility (-anm). On by default for "
+            "peptide docking; set False for a faster rigid-body search. Costs "
+            "roughly (1 + anm_lig + anm_rec) times the rigid-body sampling."
+        ),
+    )
+    anm_lig: int = Field(
+        default=10,
+        ge=1,
+        description=(
+            "Number of non-trivial ANM modes for the peptide ligand (-al). "
+            "Automatically clamped down to the 3N-6 modes a short peptide can "
+            "support, so this is an upper bound, not a guarantee."
+        ),
+    )
+    anm_rec: int = Field(default=10, ge=1, description="Number of ANM modes for the receptor (-ar)")
+    seed: int = Field(
+        default=324324,
+        description=(
+            "Random seed shared by LightDock's starting-point placement "
+            "(--seed_points), ANM extent (--seed_anm) and the GSO search "
+            "(--seed). Fixed so a given input yields a deterministic Top-N; "
+            "LightDock's own defaults happen to match this value today, but the "
+            "pipeline passes it explicitly rather than relying on that."
+        ),
+    )
+
 
 class FilteringConfig(BaseModel):
     """Pose filtering after LightDock."""
@@ -126,7 +161,7 @@ class JobRequest(BaseModel):
                 "receptor": {"chain": "A", "source": "pdb", "path": "protein.pdb"},
                 "peptide": {"chain": "B", "source": "sequence", "sequence": "RRWQWRMKKLG"},
                 "binding_site_residues": ["A:152", "A:156", "A:160", "A:161"],
-                "docking": {"swarms": 100, "glowworms": 200, "steps": 200},
+                "docking": {"swarms": 100, "glowworms": 200, "steps": 200, "use_anm": True, "anm_lig": 10},
                 "filtering": {"retain_poses": 50},
                 "refinement": {"enabled": True, "decoys_per_pose": 1},
                 "clustering": {"peptide_rmsd_cutoff_angstrom": 2.5},
