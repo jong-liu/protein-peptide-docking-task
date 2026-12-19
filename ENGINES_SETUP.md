@@ -1,5 +1,20 @@
 # Docking Engine Setup
 
+## Peptide sequence preparation
+
+Sequence-derived peptides use [PeptideBuilder](https://github.com/clauswilke/PeptideBuilder)
+1.1.0, which is a direct project dependency with no separate licensed engine
+environment. It generates one extended model with chain B:
+
+```bash
+uv pip install -e .
+uv run python scripts/build_peptide_from_sequence.py \
+  --sequence RRWQWRMKKLG \
+  --output peptide_init_00.pdb \
+  --chain B \
+  --json-out peptide_init_00.json
+```
+
 The two scientific engines this pipeline drives — **LightDock** (rigid-body
 docking) and **Rosetta FlexPepDock** (peptide refinement) — each live in their
 own virtual environment, and neither is checked into git. A fresh clone can

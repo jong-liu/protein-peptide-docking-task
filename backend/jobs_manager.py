@@ -123,9 +123,23 @@ class JobsManager:
         with open(job_path, "r") as f:
             return json.load(f)
 
+    @staticmethod
+    def _activity_ts(job: Dict) -> str:
+        """Timestamp a job is sorted by: when it finished, else last activity.
+
+        Completed jobs carry ``completed_at`` (stamped on completion), so the
+        most recently finished result rises to the top. In-flight, failed or
+        legacy jobs fall back to ``updated_at`` then ``created_at`` so they
+        still interleave by their latest activity rather than by job id.
+        """
+        return job.get("completed_at") or job.get("updated_at") or job.get("created_at") or ""
+
     def list_jobs(self, user_id: str = None, limit: int = 50) -> List[Dict]:
         """
         List jobs (all if admin, only user's if regular user).
+
+        Ordered by completion/activity time, most recent first, so the job
+        history reflects the order results came in rather than job id order.
 
         Args:
             user_id: Filter by user (None = all)
@@ -135,7 +149,7 @@ class JobsManager:
             List of job metadata dicts
         """
         jobs = []
-        for job_file in sorted(self.jobs_dir.glob("*.json"), reverse=True)[:limit]:
+        for job_file in self.jobs_dir.glob("*.json"):
             try:
                 with open(job_file, "r") as f:
                     job_data = json.load(f)
@@ -144,7 +158,10 @@ class JobsManager:
                 continue
             if user_id is None or job_data.get("user_id") == user_id:
                 jobs.append(job_data)
-        return jobs
+        # Sort after filtering so the limit keeps the newest matching jobs, not
+        # whichever happened to sort first by filename.
+        jobs.sort(key=self._activity_ts, reverse=True)
+        return jobs[:limit]
 
     def update_job_status(
         self, job_id: str, status: str, result_url: str = None, error: str = None
@@ -164,6 +181,10 @@ class JobsManager:
 
         job["status"] = status
         job["updated_at"] = datetime.utcnow().isoformat()
+        # Stamp the completion time once, so the job history can be ordered by
+        # when results actually came in (see list_jobs / _activity_ts).
+        if status == "completed" and not job.get("completed_at"):
+            job["completed_at"] = job["updated_at"]
         if result_url:
             job["result_url"] = result_url
         if error:

@@ -4,7 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Protein-Peptide Docking Platform</title>
-  <link rel="stylesheet" href="./style.css?v=20261219a" />
+  <script src="https://3Dmol.org/build/3Dmol-min.js"></script>
+  <link rel="stylesheet" href="./style.css?v=20261220b" />
 </head>
 <body>
   <!-- Login overlay -->
@@ -125,6 +126,7 @@
             <legend>Peptide (Chain B)</legend>
             <div class="input-group">
               <button type="button" class="seg active" data-mode="peptide-seq">Enter sequence</button>
+              <button type="button" class="seg" data-mode="peptide-pdb">Upload .pdb</button>
               <button type="button" class="seg" data-mode="peptide-csv">Multiple Peptides (CSV)</button>
             </div>
             <div id="peptide-seq-input">
@@ -132,6 +134,21 @@
                 <input id="peptideSeq" type="text" placeholder="RPKLGYAA (single peptide, ≤100 residues)" />
               </label>
               <small class="muted">The server builds an extended backbone conformer with PyRosetta as the docking starting point.</small>
+            </div>
+            <div id="peptide-pdb-input" hidden>
+              <label>Peptide PDB file
+                <input id="peptideFile" type="file" accept=".pdb" />
+              </label>
+              <label>Peptide chain in file (relabeled to B for docking)
+                <select id="peptidePdbChain">
+                  <option value="B">B</option>
+                </select>
+              </label>
+              <small class="muted" id="peptidePdbStatus">
+                Upload a single peptide structure. Its chosen chain is isolated and relabeled Chain B.
+                Providing a realistic 3D conformation (instead of a built-from-sequence extended chain)
+                lets LightDock place a properly folded peptide.
+              </small>
             </div>
             <div id="peptide-csv-input" hidden>
               <label>CSV file
@@ -246,6 +263,43 @@ pep3,GWWRLALKGA</pre>
 
       <!-- 2. Job history -->
       <section id="jobsTab" class="tab-content" hidden>
+        <!-- Inline 3D structure viewer (opened from a completed job's "View" button) -->
+        <div class="card" id="viewerCard" hidden>
+          <div class="row" style="justify-content:space-between; align-items:flex-start; gap:12px">
+            <div style="flex:1; min-width:0">
+              <h2 style="margin-bottom:4px">Structure Viewer</h2>
+              <div class="muted" id="viewerJobName"></div>
+            </div>
+            <button class="secondary" id="viewerCloseBtn" title="Close viewer">✕ Close</button>
+          </div>
+
+          <div class="row" style="gap:10px; align-items:flex-end; margin-top:8px">
+            <label style="flex:1; min-width:180px">Ranked pose
+              <select id="poseSelect"></select>
+            </label>
+          </div>
+          <div class="muted" id="poseMeta" style="margin:6px 0 10px"></div>
+
+          <div id="viewerControls" style="margin-bottom:10px">
+            <button class="seg vrep active" data-rep="cartoon">Cartoon</button>
+            <button class="seg vrep" data-rep="stick">Stick</button>
+            <button class="seg vrep" data-rep="sphere">Sphere</button>
+            <button class="seg vtog" id="btnSurface">Surface</button>
+            <button class="seg vtog" id="btnSpin">Spin</button>
+            <button class="seg" id="btnReset">Reset view</button>
+          </div>
+
+          <div id="jobViewer" style="position:relative; width:100%; height:460px; border:1px solid var(--border); border-radius:6px; background:#0d0f16"></div>
+
+          <div class="row" style="justify-content:space-between; align-items:center; margin-top:10px">
+            <div class="muted" style="font-size:12px">
+              <span style="color:#5b8cff">■</span> Chain A · receptor
+              &nbsp;<span style="color:#d29922">■</span> Chain B · peptide
+            </div>
+            <button class="secondary" id="posedownloadBtn" disabled>⬇ Download this pose</button>
+          </div>
+        </div>
+
         <div class="card">
           <h2>Job History</h2>
           <div id="jobsList"></div>
@@ -266,6 +320,6 @@ pep3,GWWRLALKGA</pre>
     </footer>
   </div>
 
-  <script src="./app.js?v=20261219a"></script>
+  <script src="./app.js?v=20261220b"></script>
 </body>
 </html>

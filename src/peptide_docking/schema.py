@@ -52,6 +52,12 @@ class PeptideSpec(BaseModel):
     source: SourceType = Field(default=SourceType.SEQUENCE, description="Input source type")
     path: Optional[str] = Field(default=None, description="Path to PDB file (if source=pdb)")
     sequence: Optional[str] = Field(default=None, description="FASTA sequence (if source=sequence)")
+    conformer_count: int = Field(
+        default=1,
+        ge=1,
+        le=1,
+        description="Number of sequence-derived extended peptide conformers (currently one)",
+    )
 
     @model_validator(mode="after")
     def validate_source_fields(self):

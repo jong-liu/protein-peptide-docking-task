@@ -2,6 +2,8 @@
 Unit tests for FlexPepDock adapter and refinement stages.
 """
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -11,6 +13,7 @@ from peptide_docking.adapters.flexpeptide import (
     FlexPepDockRunner,
     ScoreParser,
 )
+from peptide_docking.adapters.peptide import PeptidePreparationError, prepare_peptide
 from peptide_docking.dag import (
     ExecutionContext,
     FlexPepDockStage,
@@ -18,6 +21,50 @@ from peptide_docking.dag import (
 )
 from peptide_docking.manifest import ManifestRecord
 from peptide_docking.schema import JobRequest
+
+
+class TestSequencePeptidePreparation:
+    """Tests for the sequence-derived extended conformer contract."""
+
+    def test_peptidebuilder_generates_chain_b_pdb(self, tmp_path):
+        script = Path(__file__).resolve().parents[1] / "scripts" / "build_peptide_from_sequence.py"
+        output = tmp_path / "peptide_init_00.pdb"
+        summary = tmp_path / "peptide_init_00.json"
+
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(script),
+                "--sequence",
+                "RRWQWRMKKLG",
+                "--output",
+                str(output),
+                "--chain",
+                "B",
+                "--json-out",
+                str(summary),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+        assert result.returncode == 0, result.stderr
+        assert output.is_file()
+        atom_lines = [line for line in output.read_text().splitlines() if line.startswith("ATOM")]
+        assert atom_lines
+        assert {line[21] for line in atom_lines} == {"B"}
+        assert summary.is_file()
+
+    def test_sequence_generation_requires_exactly_one_conformer(self, tmp_path):
+        with pytest.raises(PeptidePreparationError, match="exactly one"):
+            prepare_peptide(
+                source_pdb=None,
+                sequence="RRWQWRMKKLG",
+                output_path=tmp_path / "peptide_init_00.pdb",
+                conformer_count=8,
+                validate_chain="B",
+            )
 
 
 class TestFlexPepDockRunner:

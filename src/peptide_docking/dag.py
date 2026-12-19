@@ -19,7 +19,7 @@ from peptide_docking.adapters.clustering import (
     RMSDCalculator,
 )
 from peptide_docking.adapters.flexpeptide import run_flexpeptide_refinement
-from peptide_docking.adapters.lightdock import run_lightdock_docking
+from peptide_docking.adapters.lightdock import PEPTIDE_CHAIN_ID, run_lightdock_docking
 from peptide_docking.adapters.peptide import prepare_peptide
 from peptide_docking.adapters.receptor import prepare_receptor
 from peptide_docking.adapters.report import ReportGenerator
@@ -355,19 +355,48 @@ class PeptidePrepStage(StubStage):
         peptide = ctx.job_spec.peptide
         output_path = ctx.output_dir / "peptide_prepared.pdb"
 
+        # The whole pipeline keys the peptide off chain "B" (lightdock adapter
+        # PEPTIDE_CHAIN_ID, normalize_complex, RMSD clustering). An uploaded PDB
+        # may use any chain, so isolate the chosen chain and relabel it to B;
+        # a sequence-built conformer is already emitted as B.
+        is_pdb = peptide.source.value == "pdb" and peptide.path
         try:
-            prepare_peptide(
-                source_pdb=Path(peptide.path) if peptide.path else None,
-                sequence=peptide.sequence,
-                output_path=output_path,
-                validate_chain=peptide.chain,
-            )
+            if is_pdb:
+                prepare_peptide(
+                    source_pdb=Path(peptide.path),
+                    sequence=None,
+                    output_path=output_path,
+                    extract_chain=peptide.chain,
+                    relabel_chain=PEPTIDE_CHAIN_ID,
+                    validate_chain=PEPTIDE_CHAIN_ID,
+                )
+                desc = f"Prepared peptide (uploaded chain {peptide.chain} → {PEPTIDE_CHAIN_ID})"
+            else:
+                init_output_path = ctx.output_dir / "peptide_init_00.pdb"
+                prepare_peptide(
+                    source_pdb=None,
+                    sequence=peptide.sequence,
+                    output_path=init_output_path,
+                    conformer_count=peptide.conformer_count,
+                    validate_chain=PEPTIDE_CHAIN_ID,
+                )
+                shutil.copy2(init_output_path, output_path)
+                desc = "Prepared peptide (1 extended conformer, chain B)"
+
+                init_summary_path = init_output_path.with_suffix(".json")
+                if init_summary_path.is_file():
+                    ctx.manifest.add_artifact(
+                        file_path=str(init_summary_path),
+                        stage=self.name,
+                        description="Sequence-derived peptide conformer metadata",
+                        compute_hash=True,
+                    )
 
             # Record artifact
             ctx.manifest.add_artifact(
                 file_path=str(output_path),
                 stage=self.name,
-                description=f"Prepared peptide (chain {peptide.chain})",
+                description=desc,
                 compute_hash=True,
             )
         except Exception as e:

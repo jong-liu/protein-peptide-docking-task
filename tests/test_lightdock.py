@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from peptide_docking.adapters.lightdock import LightDockError, LightDockRunner
-from peptide_docking.adapters.peptide import PeptidePreparationError, PeptideStructure
+from peptide_docking.adapters.peptide import PeptidePreparationError, PeptideStructure, prepare_peptide
 from peptide_docking.dag import ExecutionContext, LightDockStage, PeptidePrepStage
 from peptide_docking.manifest import ManifestRecord
 from peptide_docking.schema import DockingConfig, JobRequest
@@ -51,6 +51,60 @@ class TestPeptideStructure:
 
             assert output_path.exists()
             assert output_path.stat().st_size > 0
+
+
+# A two-chain peptide upload: chain C is the peptide, chain A is noise to drop.
+_TWO_CHAIN_PEPTIDE = """\
+ATOM      1  N   GLY A   1       0.000   0.000   0.000  1.00  0.00           N
+ATOM      2  CA  GLY A   1       1.400   0.000   0.000  1.00  0.00           C
+ATOM      3  N   ALA C   1       5.000   0.000   0.000  1.00  0.00           N
+ATOM      4  CA  ALA C   1       6.400   0.000   0.000  1.00  0.00           C
+ATOM      5  N   LEU C   2       9.000   0.000   0.000  1.00  0.00           N
+ATOM      6  CA  LEU C   2      10.400   0.000   0.000  1.00  0.00           C
+TER
+END
+"""
+
+
+class TestPreparePeptideUpload:
+    """prepare_peptide isolates the chosen chain of an upload and relabels it B."""
+
+    def test_extract_and_relabel_to_b(self, tmp_path):
+        src = tmp_path / "upload.pdb"
+        src.write_text(_TWO_CHAIN_PEPTIDE)
+        out = tmp_path / "peptide_prepared.pdb"
+
+        peptide = prepare_peptide(
+            source_pdb=src,
+            sequence=None,
+            output_path=out,
+            extract_chain="C",
+            relabel_chain="B",
+            validate_chain="B",
+        )
+
+        # Only the chosen chain survives, now labeled B.
+        assert peptide.has_chain("B")
+        assert not peptide.has_chain("A")
+        assert not peptide.has_chain("C")
+        assert peptide.get_chain_length("B") == 2  # ALA + LEU
+        # Chain A's atoms were dropped entirely.
+        assert " A   " not in out.read_text().replace("ALA", "")
+
+    def test_extract_missing_chain_fails_loudly(self, tmp_path):
+        src = tmp_path / "upload.pdb"
+        src.write_text(_TWO_CHAIN_PEPTIDE)
+        out = tmp_path / "peptide_prepared.pdb"
+
+        with pytest.raises(PeptidePreparationError, match="No atoms found for peptide chain Z"):
+            prepare_peptide(
+                source_pdb=src,
+                sequence=None,
+                output_path=out,
+                extract_chain="Z",
+                relabel_chain="B",
+                validate_chain="B",
+            )
 
 
 class TestLightDockRunner:

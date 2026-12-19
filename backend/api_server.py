@@ -11,6 +11,8 @@ Endpoints:
 - GET  /api/jobs/<id>         → Get job status (incl. live stage progress)
 - DELETE /api/jobs/<id>       → Delete a job and its results
 - GET  /api/results/<id>      → Get job results
+- GET  /api/results/<id>/poses → Ranked poses (metadata) for the 3D viewer
+- GET  /api/results/<id>/structure/<rank> → One ranked complex PDB (viewer/download)
 - GET  /api/download/<id>     → Download a completed job's results as a .zip
 - GET  /api/admin/users       → List all users (admin only)
 - POST /api/admin/users/<u>/approve → Approve user (admin only)
@@ -23,6 +25,7 @@ Frontend:
     GitHub Pages: https://jong-liu.github.io/protein-peptide-docking-task/
 """
 
+import csv
 import io
 import json
 import logging
@@ -33,7 +36,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from flask import Flask, abort, jsonify, request, send_file, send_from_directory
+from flask import Flask, Response, abort, jsonify, request, send_file, send_from_directory
 from flask_cors import CORS
 from dotenv import load_dotenv
 
@@ -664,6 +667,190 @@ def get_results(job_id):
 
     except Exception as e:
         logger.error(f"Get results error: {e}")
+        return jsonify({"error": str(e)}), 500
+
+
+def _authorized_completed_job(job_id):
+    """Shared guard for per-result reads.
+
+    Returns ``(job, None)`` when the caller owns (or is admin over) a completed
+    job, or ``(None, (response, status))`` describing why access is refused.
+    """
+    user = request.user
+    job = jobs_manager.get_job(job_id)
+    if not job:
+        return None, (jsonify({"error": "Job not found"}), 404)
+    if user.get("role") != "admin" and job.get("user_id") != user["user_id"]:
+        return None, (jsonify({"error": "Access denied"}), 403)
+    if job.get("status") != "completed":
+        return None, (jsonify({"error": "Job not completed"}), 400)
+    return job, None
+
+
+def _safe_float(raw):
+    raw = (raw or "").strip()
+    try:
+        return float(raw) if raw else None
+    except ValueError:
+        return None
+
+
+def _resolve_result_poses(job_id):
+    """Ordered poses for a completed job, from the richer of two sources.
+
+    Refinement-off jobs export *every* top-N LightDock complex, ranked by score
+    with no clustering, under ``lightdock_complexes/`` — the fuller set to browse
+    (clustering can collapse many good poses into one representative). When that
+    export is present it wins; otherwise fall back to the clustered
+    ``report/poses`` set (e.g. refinement-on or older jobs).
+
+    Each entry maps a ``rank`` to a known file inside the results dir: the rank
+    is derived from the pipeline's own CSV, and the PDB path is rebuilt from
+    ``rank`` against a fixed subdirectory, so no caller-supplied name is ever
+    joined onto the filesystem.
+    """
+    result_root = Path(RESULTS_DIR) / job_id
+
+    complexes_csv = result_root / "lightdock_complexes" / "complexes.csv"
+    if complexes_csv.is_file():
+        poses = []
+        with open(complexes_csv, newline="") as f:
+            for row in csv.DictReader(f):
+                try:
+                    rank = int(row.get("rank") or 0)
+                except ValueError:
+                    continue
+                if rank <= 0:
+                    continue
+                poses.append(
+                    {
+                        "rank": rank,
+                        "score": _safe_float(row.get("lightdock_score")),
+                        "score_type": "lightdock_rigid_body",
+                        "cluster_id": None,
+                        "path": result_root / "lightdock_complexes" / f"complex_{rank:02d}.pdb",
+                    }
+                )
+        return "complexes", poses
+
+    ranked_csv = result_root / "report" / "ranked_poses.csv"
+    poses = []
+    if ranked_csv.is_file():
+        with open(ranked_csv, newline="") as f:
+            for row in csv.DictReader(f):
+                try:
+                    rank = int(row.get("rank") or 0)
+                except ValueError:
+                    continue
+                if rank <= 0:
+                    continue
+                cid_raw = (row.get("cluster_id") or "").strip()
+                poses.append(
+                    {
+                        "rank": rank,
+                        "score": _safe_float(row.get("score")),
+                        # score_type is absent on jobs run before it was added;
+                        # the viewer treats a blank type as "unknown direction".
+                        "score_type": (row.get("score_type") or "").strip(),
+                        "cluster_id": cid_raw or None,
+                        "path": result_root / "report" / "poses" / f"top_{rank:02d}.pdb",
+                    }
+                )
+    return "report", poses
+
+
+@app.route("/api/results/<job_id>/poses", methods=["GET"])
+@require_auth
+def get_result_poses(job_id):
+    """Return the ranked poses for the in-page 3D viewer.
+
+    Each entry carries the rank, score (and its type/direction), cluster id and
+    whether a loadable PDB exists. The structure bytes themselves are served by
+    ``/api/results/<id>/structure/<rank>`` so the viewer fetches one at a time.
+    """
+    try:
+        job, denied = _authorized_completed_job(job_id)
+        if denied:
+            return denied
+
+        result_root = Path(RESULTS_DIR) / job_id
+        source, resolved = _resolve_result_poses(job_id)
+        poses = [
+            {
+                "rank": p["rank"],
+                "score": p["score"],
+                "score_type": p["score_type"],
+                "cluster_id": p["cluster_id"],
+                "available": p["path"].is_file(),
+            }
+            for p in resolved
+        ]
+
+        # summary.json explains the scale/direction and clustering of the run.
+        summary = {}
+        summary_path = result_root / "report" / "summary.json"
+        if summary_path.is_file():
+            try:
+                with open(summary_path) as f:
+                    summary = json.load(f)
+            except (json.JSONDecodeError, OSError):
+                summary = {}
+
+        pose_score_type = resolved[0]["score_type"] if resolved else ""
+        # Cluster count only applies to the clustered report set; the
+        # lightdock_complexes export is top-N by raw score, pre-clustering.
+        num_clusters = summary.get("num_clusters") if source == "report" else None
+
+        return jsonify(
+            {
+                "job_id": job_id,
+                "job_name": job.get("job_name") or job_id,
+                "source": source,
+                "poses": poses,
+                "score_type": pose_score_type or summary.get("score_type") or "",
+                "score_note": summary.get("score_note") or "",
+                "num_clusters": num_clusters,
+                "refinement_enabled": summary.get("refinement_enabled"),
+            }
+        ), 200
+
+    except Exception as e:
+        logger.error(f"Get result poses error: {e}")
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/results/<job_id>/structure/<int:rank>", methods=["GET"])
+@require_auth
+def get_result_structure(job_id, rank):
+    """Serve one ranked complex PDB (chain A receptor + chain B peptide).
+
+    ``rank`` is an integer path converter resolved against the same ordered pose
+    set as ``/poses`` (see :func:`_resolve_result_poses`); the PDB path comes
+    from that resolver, never from a caller-supplied name, so this read has no
+    path-traversal surface.
+    """
+    try:
+        _job, denied = _authorized_completed_job(job_id)
+        if denied:
+            return denied
+
+        if rank < 1 or rank > 99:
+            return jsonify({"error": "Invalid rank"}), 400
+
+        _source, resolved = _resolve_result_poses(job_id)
+        match = next((p for p in resolved if p["rank"] == rank), None)
+        pose_path = match["path"] if match else None
+        if not pose_path or not pose_path.is_file():
+            return jsonify({"error": "Pose not found"}), 404
+
+        return Response(
+            pose_path.read_text(),
+            mimetype="chemical/x-pdb",
+            headers={"Content-Disposition": f'inline; filename="{job_id}_top_{rank:02d}.pdb"'},
+        )
+
+    except Exception as e:
+        logger.error(f"Get result structure error: {e}")
         return jsonify({"error": str(e)}), 500
 
 

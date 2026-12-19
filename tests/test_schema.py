@@ -47,6 +47,17 @@ class TestPeptideSpec:
         spec = PeptideSpec(chain="B", source=SourceType.SEQUENCE, sequence="RRWQWRMKKLG")
         assert spec.chain == "B"
         assert len(spec.sequence) == 11
+        assert spec.conformer_count == 1
+
+    def test_sequence_source_rejects_multiple_conformers(self):
+        """The sequence builder currently supports exactly one extended conformer."""
+        with pytest.raises(ValidationError):
+            PeptideSpec(
+                chain="B",
+                source=SourceType.SEQUENCE,
+                sequence="RRWQWRMKKLG",
+                conformer_count=8,
+            )
 
     def test_valid_pdb_source(self):
         """Peptide from PDB file."""

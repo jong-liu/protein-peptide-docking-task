@@ -3,13 +3,14 @@ Peptide preparation adapter.
 
 Handles peptide conformer generation or validation from SEQUENCE or PDB source.
 
-SEQUENCE input is built into a real extended-backbone conformer with PyRosetta
-(out-of-process, see scripts/build_peptide_from_sequence.py). Without the
-Rosetta environment, sequence input fails loudly rather than emitting an
-atom-less placeholder.
+SEQUENCE input is built into a real extended-backbone conformer with
+PeptideBuilder (out-of-process, see scripts/build_peptide_from_sequence.py).
+Without PeptideBuilder/Biopython, sequence input fails loudly rather than
+emitting an atom-less placeholder.
 """
 
 import subprocess
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -99,7 +100,7 @@ _BUILD_TIMEOUT_SECONDS = 600
 
 
 def find_build_script() -> Optional[Path]:
-    """Locate the PyRosetta peptide-builder script shipped with this repo."""
+    """Locate the PeptideBuilder peptide-builder script shipped with this repo."""
     script = Path(__file__).resolve().parents[3] / "scripts" / BUILD_SCRIPT
     return script if script.is_file() else None
 
@@ -108,9 +109,10 @@ def prepare_peptide_from_sequence(
     sequence: str,
     output_path: Path,
     chain_id: str = "B",
+    json_out: Optional[Path] = None,
 ) -> None:
     """
-    Build a 3D peptide conformer from an amino-acid sequence using PyRosetta.
+    Build a 3D peptide conformer from an amino-acid sequence using PeptideBuilder.
 
     Produces an extended-backbone conformer, the conventional starting point
     for peptide docking: it asserts nothing about the bound conformation and
@@ -126,31 +128,23 @@ def prepare_peptide_from_sequence(
         chain_id: Chain identifier for output
 
     Raises:
-        PeptidePreparationError: If PyRosetta is unavailable, the sequence is
+        PeptidePreparationError: If PeptideBuilder is unavailable, the sequence is
             not buildable, or the result holds no atoms.
     """
-    # Imported here to avoid a circular import: the flexpeptide adapter imports
-    # from pdb_utils and schema, and this module is imported by the DAG first.
-    from peptide_docking.adapters.flexpeptide import find_rosetta_python
-
-    interpreter = find_rosetta_python()
     script = find_build_script()
 
-    if interpreter is None or script is None:
+    if script is None:
         raise PeptidePreparationError(
-            "Cannot build a peptide from sequence: PyRosetta is not available.\n"
-            "  Either upload a peptide PDB instead, or install the Rosetta "
-            "environment (see ENGINES_SETUP.md).\n"
-            f"  Looked for an interpreter via $PYROSETTA_PYTHON and "
-            f"{Path(__file__).resolve().parents[3] / '.venv-rosetta' / 'bin' / 'python'}, "
-            f"and for the builder at {script or BUILD_SCRIPT}."
+            "Cannot build a peptide from sequence: the PeptideBuilder driver "
+            f"was not found at {script or BUILD_SCRIPT}. Upload a peptide PDB "
+            "instead."
         )
 
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     args = [
-        str(interpreter),
+        sys.executable,
         str(script),
         "--sequence",
         sequence,
@@ -159,6 +153,8 @@ def prepare_peptide_from_sequence(
         "--chain",
         chain_id,
     ]
+    if json_out is not None:
+        args.extend(["--json-out", str(json_out)])
 
     try:
         result = subprocess.run(args, capture_output=True, text=True, timeout=_BUILD_TIMEOUT_SECONDS)
@@ -185,11 +181,48 @@ def prepare_peptide_from_sequence(
         )
 
 
+# A peptide coordinate record carries its chain ID in column 22 (index 21).
+_COORD_PREFIXES = ("ATOM", "HETATM")
+_PEP_CHAIN_COL = 21
+
+
+def _filter_single_chain(src: Path, dst: Path, chain_id: str) -> None:
+    """Write only ``chain_id``'s coordinate records from ``src`` to ``dst``.
+
+    An uploaded peptide may be multi-chain or extracted from a complex; reducing
+    it to the one chosen chain keeps LightDock from docking extra chains as the
+    ligand.
+    """
+    kept = []
+    for line in src.read_text().splitlines():
+        if line.startswith(_COORD_PREFIXES):
+            if len(line) > _PEP_CHAIN_COL and line[_PEP_CHAIN_COL] == chain_id:
+                kept.append(line)
+        elif line.startswith(("MODEL", "ENDMDL")):
+            continue
+    if not any(line.startswith(_COORD_PREFIXES) for line in kept):
+        raise PeptidePreparationError(f"No atoms found for peptide chain {chain_id}")
+    dst.write_text("\n".join(kept) + "\nEND\n")
+
+
+def _relabel_chain(path: Path, chain_id: str) -> None:
+    """Rewrite the chain-ID column of every coordinate record in ``path``."""
+    out = []
+    for line in path.read_text().splitlines():
+        if line.startswith(_COORD_PREFIXES) and len(line) > _PEP_CHAIN_COL:
+            line = line[:_PEP_CHAIN_COL] + chain_id + line[_PEP_CHAIN_COL + 1 :]
+        out.append(line)
+    path.write_text("\n".join(out) + "\n")
+
+
 def prepare_peptide(
     source_pdb: Optional[Path],
     sequence: Optional[str],
     output_path: Path,
+    conformer_count: int = 1,
     validate_chain: Optional[str] = None,
+    extract_chain: Optional[str] = None,
+    relabel_chain: Optional[str] = None,
 ) -> PeptideStructure:
     """
     Prepare peptide structure.
@@ -198,7 +231,13 @@ def prepare_peptide(
         source_pdb: Input PDB file (if source is PDB)
         sequence: Amino acid sequence (if source is SEQUENCE)
         output_path: Normalized output PDB file
-        validate_chain: Optional chain ID to validate existence
+        conformer_count: Number of sequence-derived conformers (currently exactly 1)
+        validate_chain: Optional chain ID to validate existence (after relabel)
+        extract_chain: If set, isolate only this chain of an uploaded PDB before
+            writing, so a multi-chain upload is reduced to the peptide alone.
+        relabel_chain: If set, rewrite the extracted peptide's chain ID to this,
+            so an uploaded peptide becomes the canonical chain B the rest of the
+            pipeline keys off (lightdock/clustering/normalize all assume B).
 
     Returns:
         PeptideStructure instance
@@ -207,25 +246,48 @@ def prepare_peptide(
         PeptidePreparationError: If preparation fails
     """
     if source_pdb:
-        # Load from PDB
-        peptide = PeptideStructure(source_pdb)
+        if not source_pdb.exists():
+            raise PeptidePreparationError(f"Peptide PDB not found: {source_pdb}")
 
-        # Validate chain if requested
+        # Isolate the chosen chain and/or relabel it before loading, mirroring how
+        # the receptor is reduced to a single chain relabeled "A".
+        if extract_chain or relabel_chain:
+            _filter_single_chain(source_pdb, output_path, extract_chain or (relabel_chain or validate_chain))
+            if relabel_chain:
+                _relabel_chain(output_path, relabel_chain)
+            peptide = PeptideStructure(output_path)
+            if validate_chain and not peptide.has_chain(validate_chain):
+                raise PeptidePreparationError(
+                    f"Chain {validate_chain} not present after preparation. "
+                    f"Available chains: {list(peptide.chains.keys())}"
+                )
+            return peptide
+
+        # No chain surgery requested: validate and copy through as-is.
+        peptide = PeptideStructure(source_pdb)
         if validate_chain and not peptide.has_chain(validate_chain):
             raise PeptidePreparationError(
                 f"Chain {validate_chain} not found in peptide. " f"Available chains: {list(peptide.chains.keys())}"
             )
-
-        # Write output
         peptide.write(output_path)
         return peptide
 
     elif sequence:
-        # Build a real 3D conformer with PyRosetta, then load it back through
+        # Build a real 3D conformer with PeptideBuilder, then load it back through
         # the same validation path as an uploaded PDB, so a sequence-derived
         # peptide is held to the same standard.
+        if conformer_count != 1:
+            raise PeptidePreparationError(
+                "Sequence-derived peptide generation currently supports exactly " "one extended conformer"
+            )
         chain_id = validate_chain or "B"
-        prepare_peptide_from_sequence(sequence, output_path, chain_id=chain_id)
+        json_out = output_path.with_suffix(".json")
+        prepare_peptide_from_sequence(
+            sequence,
+            output_path,
+            chain_id=chain_id,
+            json_out=json_out,
+        )
 
         peptide = PeptideStructure(output_path)
         if not peptide.has_chain(chain_id):

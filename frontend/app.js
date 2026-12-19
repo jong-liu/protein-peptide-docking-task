@@ -338,6 +338,27 @@ $("receptorFile")?.addEventListener("change", async () => {
   }
 });
 
+// On selecting a peptide upload, read its chains locally and populate the picker.
+$("peptideFile")?.addEventListener("change", async () => {
+  const file = $("peptideFile").files?.[0];
+  const status = $("peptidePdbStatus");
+  if (!file) return;
+  try {
+    const chains = detectChains(await file.text());
+    populateChainSelect(chains, "B", $("peptidePdbChain"));
+    setText(
+      status,
+      chains.length > 1
+        ? `Chains in file: ${chains.join(", ")} — pick the peptide chain (relabeled to B)`
+        : chains.length === 1
+          ? `Single chain (${chains[0]}) detected; it will be isolated and relabeled Chain B`
+          : "No chain IDs in file; the peptide will be relabeled Chain B"
+    );
+  } catch {
+    // Non-fatal: chain resolution still runs at submit time.
+  }
+});
+
 // Preview the peptide CSV: show how many valid peptides were parsed.
 $("peptideCsv")?.addEventListener("change", async () => {
   const file = $("peptideCsv").files?.[0];
@@ -450,8 +471,7 @@ async function fetchReceptorById(pdbId) {
  * the user can pick which chain is the receptor. Preserves the current pick when
  * it is still available; otherwise selects the first chain.
  */
-function populateChainSelect(chains, preferred) {
-  const sel = $("receptorChain");
+function populateChainSelect(chains, preferred, sel = $("receptorChain")) {
   if (!sel) return;
   if (!chains || !chains.length) {
     // No chain IDs detected (e.g. a legacy single-chain file): keep a plain
@@ -720,6 +740,7 @@ function parsePeptideCsv(text) {
 // Submit job(s)
 $("submitBtn")?.addEventListener("click", async () => {
   const batchMode = !$("peptide-csv-input").hidden;
+  const pdbMode = !$("peptide-pdb-input").hidden;
   try {
     $("submitBtn").disabled = true;
     setHtml($("submitInfo"), "");
@@ -730,6 +751,8 @@ $("submitBtn")?.addEventListener("click", async () => {
     setHtml($("submitProgress"), "");
     if (batchMode) {
       await submitBatch();
+    } else if (pdbMode) {
+      await submitSinglePdb();
     } else {
       await submitSingle();
     }
@@ -778,6 +801,51 @@ async function submitSingle() {
   $("submitInfo").className = "info success";
 
   // Show live stage-by-stage progress right here on the submit page.
+  trackJob(data.job_id);
+}
+
+/** Single peptide from an uploaded PDB structure against the receptor. */
+async function submitSinglePdb() {
+  $("submitBtn").textContent = "Uploading structures…";
+  const receptor = await resolveReceptor();
+
+  const peptide = await resolveStructureInput({ fileEl: $("peptideFile"), label: "Peptide" });
+  const picked = resolveUploadedChain({
+    userValue: $("peptidePdbChain").value,
+    fallback: "B",
+    chains: peptide.chains,
+    label: "Peptide",
+  });
+
+  const { config, notes: cfgNotes } = buildConfig();
+  const jobName = $("jobName").value.trim();
+  const spec = {
+    receptor: receptor.spec,
+    // Upload keeps its own 3D conformation; the chosen chain is isolated and
+    // relabeled to B server-side (see prepare_peptide extract/relabel).
+    peptide: { source: "pdb", path: peptide.spec.path, chain: picked.chain },
+    ...config,
+  };
+  if (jobName) spec.job_name = jobName;
+
+  const notes = [
+    `Job name: ${jobName || `(blank → receptor ID "${receptor.id}")`}`,
+    ...receptor.notes,
+    `Peptide: uploaded PDB, chain ${picked.chain} → relabeled B (keeps its own 3D conformation)`,
+    ...(picked.note ? [picked.note] : []),
+    ...cfgNotes,
+  ];
+
+  $("submitBtn").textContent = "Submitting…";
+  const data = await api("/api/jobs", { method: "POST", body: JSON.stringify(spec) });
+
+  setHtml(
+    $("submitInfo"),
+    `✅ Job submitted. Job ID: <code>${data.job_id}</code><br>` +
+      notes.map((n) => `<small>· ${n}</small>`).join("<br>") +
+      `<br><small>Live progress below; full history in the Job History tab.</small>`
+  );
+  $("submitInfo").className = "info success";
   trackJob(data.job_id);
 }
 
@@ -902,6 +970,7 @@ async function refreshJobs() {
             </div>
             <div class="job-actions">
               ${status === "completed" ? `
+                <button class="primary" onclick="openJobViewer('${job.job_id}')">🔬 View</button>
                 <button class="secondary" onclick="downloadResults('${job.job_id}')">⬇ Download</button>
               ` : ""}
               <button class="danger" onclick="deleteJob('${job.job_id}')">🗑 Delete</button>
@@ -965,10 +1034,186 @@ async function deleteJob(jobId) {
   if (!confirm(`Delete job ${jobId}? This permanently removes its results.`)) return;
   try {
     await api(`/api/jobs/${jobId}`, { method: "DELETE" });
+    if (_viewer.jobId === jobId) closeJobViewer(); // stop viewing a job we just deleted
     refreshJobs();
   } catch (e) {
     alert(`❌ Delete failed: ${e.message}`);
   }
+}
+
+// ── Inline 3D structure viewer (Job History tab) ──────
+// A 3Dmol viewer embedded in the job list so a completed docking can be
+// inspected in place. Chain A (receptor) is blue, chain B (peptide) orange.
+const _viewer = {
+  gl: null,        // $3Dmol GLViewer instance
+  jobId: null,     // job currently loaded
+  pdb: null,       // raw PDB text of the pose on screen (for download)
+  rep: "cartoon",  // active representation
+  surface: false,
+  spinning: false,
+};
+const CHAIN_COLOR = { A: "#5b8cff", B: "#d29922" };
+
+/** Apply the active representation, colouring receptor (A) vs peptide (B). */
+function viewerSetRep(mode) {
+  if (!_viewer.gl) return;
+  _viewer.rep = mode;
+  _viewer.gl.setStyle({}, {}); // clear styles (leave any surface in place)
+  if (mode === "cartoon") {
+    _viewer.gl.setStyle({ chain: "A" }, { cartoon: { color: CHAIN_COLOR.A } });
+    // Peptides are short; back the cartoon with a thin stick so B stays visible.
+    _viewer.gl.setStyle({ chain: "B" }, { cartoon: { color: CHAIN_COLOR.B }, stick: { color: CHAIN_COLOR.B, radius: 0.15 } });
+  } else if (mode === "stick") {
+    _viewer.gl.setStyle({ chain: "A" }, { stick: { color: CHAIN_COLOR.A, radius: 0.18 } });
+    _viewer.gl.setStyle({ chain: "B" }, { stick: { color: CHAIN_COLOR.B, radius: 0.22 } });
+  } else if (mode === "sphere") {
+    _viewer.gl.setStyle({ chain: "A" }, { sphere: { color: CHAIN_COLOR.A } });
+    _viewer.gl.setStyle({ chain: "B" }, { sphere: { color: CHAIN_COLOR.B } });
+  }
+  _viewer.gl.render();
+  $qa(".vrep").forEach((b) => b.classList.toggle("active", b.dataset.rep === mode));
+}
+
+function viewerToggleSurface() {
+  if (!_viewer.gl) return;
+  if (_viewer.surface) {
+    _viewer.gl.removeAllSurfaces();
+    _viewer.surface = false;
+  } else {
+    _viewer.gl.addSurface($3Dmol.SurfaceType.VDW, { opacity: 0.7, color: "#8b90a0" }, { chain: "A" });
+    _viewer.surface = true;
+  }
+  _viewer.gl.render();
+  $("btnSurface").classList.toggle("active", _viewer.surface);
+}
+
+function viewerToggleSpin() {
+  if (!_viewer.gl) return;
+  _viewer.spinning = !_viewer.spinning;
+  _viewer.gl.spin(_viewer.spinning ? "y" : false);
+  $("btnSpin").classList.toggle("active", _viewer.spinning);
+}
+
+function viewerReset() {
+  if (!_viewer.gl) return;
+  if (_viewer.surface) { _viewer.gl.removeAllSurfaces(); _viewer.surface = false; $("btnSurface").classList.remove("active"); }
+  if (_viewer.spinning) { _viewer.spinning = false; _viewer.gl.spin(false); $("btnSpin").classList.remove("active"); }
+  viewerSetRep("cartoon");
+  _viewer.gl.zoomTo();
+  _viewer.gl.render();
+}
+
+/** Label a score with its direction so a higher/lower number is not misread. */
+function scoreHint(scoreType) {
+  if (!scoreType) return "";
+  if (scoreType.startsWith("lightdock")) return " (LightDock rigid-body; higher is better)";
+  if (scoreType.startsWith("flexpepdock")) return " (FlexPepDock REU; lower is better)";
+  return "";
+}
+
+/** Open the viewer for a completed job: list its ranked poses, show the top one. */
+async function openJobViewer(jobId) {
+  _viewer.jobId = jobId;
+  show($("viewerCard"));
+  $("viewerCard").scrollIntoView({ behavior: "smooth", block: "start" });
+  setText($("viewerJobName"), `Job ID ${jobId}`);
+  setText($("poseMeta"), "Loading poses…");
+  $("poseSelect").innerHTML = "";
+  $("posedownloadBtn").disabled = true;
+
+  try {
+    const data = await api(`/api/results/${jobId}/poses`);
+    const name = data.job_name || jobId;
+    const poses = (data.poses || []).filter((p) => p.available);
+    if (poses.length === 0) {
+      setText($("viewerJobName"), `${name} · Job ID ${jobId}`);
+      setText($("poseMeta"), "No viewable structures were produced for this job.");
+      return;
+    }
+    _viewer.poses = poses;
+    _viewer.scoreType = data.score_type || "";
+    $("poseSelect").innerHTML = poses
+      .map((p) => {
+        const s = p.score == null ? "—" : p.score.toFixed(3);
+        return `<option value="${p.rank}">Top ${p.rank} · score ${s}</option>`;
+      })
+      .join("");
+    const nc = data.num_clusters != null ? ` · ${data.num_clusters} cluster(s)` : "";
+    setText($("viewerJobName"), `${name} · Job ID ${jobId}${nc}`);
+    await loadPose(poses[0].rank);
+  } catch (e) {
+    setText($("poseMeta"), `❌ ${e.message}`);
+  }
+}
+
+/** Fetch and render one ranked pose by its rank. */
+async function loadPose(rank) {
+  if (!_viewer.jobId) return;
+  rank = Number(rank);
+  if ($("poseSelect").value !== String(rank)) $("poseSelect").value = String(rank);
+  setText($("poseMeta"), `Loading Top ${rank}…`);
+  try {
+    const res = await fetch(apiBase() + `/api/results/${_viewer.jobId}/structure/${rank}`, {
+      headers: { Authorization: `Bearer ${token()}` },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    _viewer.pdb = await res.text();
+
+    const el = $("jobViewer");
+    el.innerHTML = "";
+    _viewer.gl = $3Dmol.createViewer(el, { backgroundColor: "#0d0f16" });
+    _viewer.gl.addModel(_viewer.pdb, "pdb");
+    _viewer.surface = false;
+    _viewer.spinning = false;
+    $("btnSurface").classList.remove("active");
+    $("btnSpin").classList.remove("active");
+    viewerSetRep(_viewer.rep);
+    _viewer.gl.zoomTo();
+    _viewer.gl.render();
+    $("posedownloadBtn").disabled = false;
+
+    const pose = (_viewer.poses || []).find((p) => p.rank === rank) || {};
+    const s = pose.score == null ? "—" : pose.score.toFixed(3);
+    const cl = pose.cluster_id ? ` · cluster ${pose.cluster_id}` : "";
+    setText($("poseMeta"), `Top ${rank} · score ${s}${scoreHint(_viewer.scoreType)}${cl}`);
+  } catch (e) {
+    setText($("poseMeta"), `❌ Failed to load pose: ${e.message}`);
+  }
+}
+
+function closeJobViewer() {
+  if (_viewer.gl) {
+    try { _viewer.gl.clear(); } catch (_) { /* viewer may already be gone */ }
+  }
+  _viewer.gl = null;
+  _viewer.jobId = null;
+  _viewer.pdb = null;
+  $("jobViewer").innerHTML = "";
+  hide($("viewerCard"));
+}
+
+/** Download the pose currently on screen as a .pdb file. */
+function downloadCurrentPose() {
+  if (!_viewer.pdb) return;
+  const rank = $("poseSelect").value || "01";
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([_viewer.pdb], { type: "chemical/x-pdb" }));
+  a.download = `${_viewer.jobId}_top_${rank}.pdb`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(a.href);
+}
+
+/** Wire the viewer's static controls once, after the DOM is ready. */
+function setupViewerControls() {
+  $qa(".vrep").forEach((b) => (b.onclick = () => viewerSetRep(b.dataset.rep)));
+  $("btnSurface").onclick = viewerToggleSurface;
+  $("btnSpin").onclick = viewerToggleSpin;
+  $("btnReset").onclick = viewerReset;
+  $("viewerCloseBtn").onclick = closeJobViewer;
+  $("posedownloadBtn").onclick = downloadCurrentPose;
+  $("poseSelect").onchange = (e) => loadPose(e.target.value);
 }
 
 // ── Submit-page live progress ─────────────────────────
@@ -1078,6 +1323,7 @@ async function approveUser(username) {
 
 // ── Initialization ────────────────────────────────────
 document.addEventListener("DOMContentLoaded", () => {
+  setupViewerControls();
   if (token()) {
     enterApp();
   } else {

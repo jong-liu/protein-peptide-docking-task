@@ -11,6 +11,7 @@ Run with: pytest tests/test_api_integration.py -v
 Or use: bash scripts/test-api.sh (manual HTTP tests)
 """
 
+import json
 import os
 import tempfile
 import uuid
@@ -532,6 +533,146 @@ class TestProgressDownloadDelete:
     def test_delete_requires_auth(self, api_client):
         resp = api_client.delete("/api/jobs/whatever")
         assert resp.status_code == 401
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Tests: In-page 3D structure viewer endpoints
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class TestResultStructureViewer:
+    """/api/results/<id>/poses and /structure/<rank> feed the Job History viewer."""
+
+    def _mgr(self):
+        from backend import api_server
+
+        return api_server.jobs_manager
+
+    def _seed_completed(self, job_id, *, ranks=(1, 2), score_type="lightdock_rigid_body"):
+        """Lay down a report dir with ranked poses + their PDBs and mark done."""
+        from pathlib import Path
+
+        from backend import api_server
+
+        result_dir = Path(api_server.RESULTS_DIR) / job_id
+        report = result_dir / "report"
+        poses = report / "poses"
+        poses.mkdir(parents=True, exist_ok=True)
+
+        rows = ["rank,pdb_path,score,score_type,cluster_id,file_size_kb"]
+        for r in ranks:
+            rows.append(f"{r},/abs/pose_{r}.pdb,{10.0 - r},{score_type},{r},12.3")
+            (poses / f"top_{r:02d}.pdb").write_text(
+                f"ATOM      1  CA  GLY A   1       0.000   0.000   {float(r):.3f}  1.00  0.00           C\n"
+                "TER\nEND\n"
+            )
+        (report / "ranked_poses.csv").write_text("\n".join(rows) + "\n")
+        summary = {"num_clusters": len(ranks), "score_type": score_type, "refinement_enabled": False}
+        (report / "summary.json").write_text(json.dumps(summary))
+        self._mgr().update_job_status(job_id, "completed")
+
+    def _seed_complexes(self, job_id, *, ranks=(1, 2, 3, 4)):
+        """Lay down a refinement-off lightdock_complexes export (top-N by score)."""
+        from pathlib import Path
+
+        from backend import api_server
+
+        cdir = Path(api_server.RESULTS_DIR) / job_id / "lightdock_complexes"
+        cdir.mkdir(parents=True, exist_ok=True)
+        rows = ["rank,filename,source_pose,lightdock_score"]
+        for r in ranks:
+            rows.append(f"{r},complex_{r:02d}.pdb,pose_{r:03d}.pdb,{10.0 - r}")
+            (cdir / f"complex_{r:02d}.pdb").write_text(
+                "ATOM      1  CA  GLY A   1       0.000   0.000   0.000  1.00  0.00           C\nTER\nEND\n"
+            )
+        (cdir / "complexes.csv").write_text("\n".join(rows) + "\n")
+        self._mgr().update_job_status(job_id, "completed")
+
+    def test_poses_lists_ranked_entries(self, api_client, admin_token):
+        headers = {"Authorization": f"Bearer {admin_token}"}
+        job_id = self._mgr().create_job("someone", {"receptor": {}, "peptide": {}})
+        self._seed_completed(job_id, ranks=(1, 2, 3))
+
+        resp = api_client.get(f"/api/results/{job_id}/poses", headers=headers)
+        assert resp.status_code == 200
+        body = resp.json
+        assert body["score_type"] == "lightdock_rigid_body"
+        assert body["num_clusters"] == 3
+        poses = body["poses"]
+        assert [p["rank"] for p in poses] == [1, 2, 3]
+        assert all(p["available"] for p in poses)
+        assert poses[0]["score"] == 9.0
+
+    def test_poses_flag_missing_pdb_as_unavailable(self, api_client, admin_token):
+        from pathlib import Path
+
+        from backend import api_server
+
+        headers = {"Authorization": f"Bearer {admin_token}"}
+        job_id = self._mgr().create_job("someone", {"receptor": {}, "peptide": {}})
+        self._seed_completed(job_id, ranks=(1, 2))
+        # Remove one pose file: its row should still list but be unavailable.
+        (Path(api_server.RESULTS_DIR) / job_id / "report" / "poses" / "top_02.pdb").unlink()
+
+        resp = api_client.get(f"/api/results/{job_id}/poses", headers=headers)
+        avail = {p["rank"]: p["available"] for p in resp.json["poses"]}
+        assert avail == {1: True, 2: False}
+
+    def test_structure_returns_pdb(self, api_client, admin_token):
+        headers = {"Authorization": f"Bearer {admin_token}"}
+        job_id = self._mgr().create_job("someone", {"receptor": {}, "peptide": {}})
+        self._seed_completed(job_id, ranks=(1,))
+
+        resp = api_client.get(f"/api/results/{job_id}/structure/1", headers=headers)
+        assert resp.status_code == 200
+        assert resp.mimetype == "chemical/x-pdb"
+        assert "ATOM" in resp.data.decode()
+
+    def test_structure_missing_rank_404s(self, api_client, admin_token):
+        headers = {"Authorization": f"Bearer {admin_token}"}
+        job_id = self._mgr().create_job("someone", {"receptor": {}, "peptide": {}})
+        self._seed_completed(job_id, ranks=(1,))
+
+        resp = api_client.get(f"/api/results/{job_id}/structure/9", headers=headers)
+        assert resp.status_code == 404
+
+    def test_poses_rejects_incomplete_job(self, api_client, admin_token):
+        headers = {"Authorization": f"Bearer {admin_token}"}
+        job_id = self._mgr().create_job("someone", {"receptor": {}, "peptide": {}})
+        resp = api_client.get(f"/api/results/{job_id}/poses", headers=headers)
+        assert resp.status_code == 400
+
+    def test_viewer_requires_auth(self, api_client):
+        assert api_client.get("/api/results/x/poses").status_code == 401
+        assert api_client.get("/api/results/x/structure/1").status_code == 401
+
+    def test_complexes_export_preferred_over_clustered(self, api_client, admin_token):
+        # A refinement-off job clusters into one representative but exports all
+        # top-N complexes; the viewer must offer the richer top-N set.
+        headers = {"Authorization": f"Bearer {admin_token}"}
+        job_id = self._mgr().create_job("someone", {"receptor": {}, "peptide": {}})
+        self._seed_completed(job_id, ranks=(1,))  # clustered set: only 1
+        self._seed_complexes(job_id, ranks=(1, 2, 3, 4))  # export: 4
+
+        resp = api_client.get(f"/api/results/{job_id}/poses", headers=headers)
+        body = resp.json
+        assert body["source"] == "complexes"
+        assert [p["rank"] for p in body["poses"]] == [1, 2, 3, 4]
+        assert body["score_type"] == "lightdock_rigid_body"
+        # Cluster count is meaningless for the pre-clustering export.
+        assert body["num_clusters"] is None
+        # Rank 3 loads from the export, not the single clustered pose.
+        assert api_client.get(f"/api/results/{job_id}/structure/3", headers=headers).status_code == 200
+
+    def test_structure_denies_other_user(self, api_client, user_token, fresh_user_token):
+        # Owner (user_token) seeds a job; a different user must not read it.
+        job_id = self._mgr().create_job("owner-uid-xyz", {"receptor": {}, "peptide": {}})
+        self._seed_completed(job_id, ranks=(1,))
+        resp = api_client.get(
+            f"/api/results/{job_id}/structure/1",
+            headers={"Authorization": f"Bearer {fresh_user_token}"},
+        )
+        assert resp.status_code == 403
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

@@ -1,26 +1,5 @@
 #!/usr/bin/env python
-"""
-PyRosetta driver that builds a 3D peptide conformer from an amino-acid sequence.
-
-Executed as a subprocess by ``peptide_docking.adapters.peptide`` using the
-PyRosetta environment's interpreter (see ``ENGINES_SETUP.md``), for the same
-reasons as ``flexpepdock_refine.py``: PyRosetta needs ``numpy>=2`` while the
-LightDock environment is pinned to ``numpy<2``, and ``pyrosetta.init()`` sets
-one-shot global process state.
-
-What it produces
-----------------
-An **extended** backbone conformer (phi/psi/omega set to -135/135/180), which
-is the conventional starting point for peptide docking: it makes no claim about
-the bound conformation and lets the docking and refinement stages do the
-sampling. This is structure *generation* from sequence, not complex prediction
--- the receptor and the binding mode still come entirely from LightDock and
-FlexPepDock.
-
-Replaces a previous stub that wrote a PDB containing only HEADER/REMARK/END
-records -- a file with zero atoms, which the docking engine could not use and
-which raised no error.
-"""
+"""Build a 3D extended peptide conformer from an amino-acid sequence."""
 
 import argparse
 import json
@@ -31,11 +10,6 @@ from pathlib import Path
 # ambiguity codes B/J/O/U/X/Z) has no single residue type to build.
 STANDARD_AA = set("ACDEFGHIKLMNPQRSTVWY")
 
-# Extended-chain backbone torsions, in degrees.
-EXTENDED_PHI = -135.0
-EXTENDED_PSI = 135.0
-EXTENDED_OMEGA = 180.0
-
 MAX_PEPTIDE_LENGTH = 100
 
 
@@ -44,9 +18,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--sequence", required=True, help="One-letter amino-acid sequence")
     parser.add_argument("--output", required=True, help="Output PDB path")
     parser.add_argument("--chain", default="B", help="Chain id for the output")
-    parser.add_argument(
-        "--json-out", help="Optional path to write a JSON summary of the build"
-    )
+    parser.add_argument("--json-out", help="Optional path to write a JSON summary of the build")
     return parser
 
 
@@ -83,47 +55,46 @@ def main(argv=None) -> int:
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
 
-    import pyrosetta  # noqa: E402 -- deferred until after argument validation
-
-    pyrosetta.init("-mute all", silent=True)
-
-    pose = pyrosetta.pose_from_sequence(sequence, "fa_standard")
-
-    # pose_from_sequence yields an unspecified backbone; set an explicit
-    # extended conformation so the starting structure is reproducible.
-    for residue in range(1, pose.total_residue() + 1):
-        pose.set_phi(residue, EXTENDED_PHI)
-        pose.set_psi(residue, EXTENDED_PSI)
-        pose.set_omega(residue, EXTENDED_OMEGA)
-
-    # pose_from_sequence leaves no PDB chain information, which would make the
-    # output chain blank. Downstream stages select the peptide by chain id.
-    info = pyrosetta.rosetta.core.pose.PDBInfo(pose)
-    for residue in range(1, pose.total_residue() + 1):
-        info.chain(residue, args.chain)
-        info.number(residue, residue)
-    pose.pdb_info(info)
-
-    pose.dump_pdb(str(output))
-
-    atom_records = sum(
-        1
-        for line in output.read_text().splitlines()
-        if line.startswith(("ATOM", "HETATM"))
-    )
-    if atom_records == 0:
+    try:
+        import PeptideBuilder
+        from Bio.PDB import PDBIO
+    except ImportError as exc:
         raise SystemExit(
-            f"FATAL: built peptide {output} contains no atoms; refusing to "
-            "report success"
-        )
+            "FATAL: PeptideBuilder/Biopython is not available. " "Install with: uv pip install -e ."
+        ) from exc
+
+    structure = PeptideBuilder.make_extended_structure(sequence)
+
+    # PeptideBuilder's add_terminal_OXT() looks up the final residue through
+    # chain "A" internally, so add it before normalizing the pipeline chain to B.
+    PeptideBuilder.add_terminal_OXT(structure)
+
+    for model in structure:
+        model.id = 0
+        if len(model) == 0:
+            raise SystemExit("FATAL: PeptideBuilder created an empty model")
+        for chain in model:
+            chain.id = args.chain
+        for residue_number, residue in enumerate(model.get_residues(), 1):
+            residue.id = (" ", residue_number, " ")
+
+    pdb_io = PDBIO()
+    pdb_io.set_structure(structure)
+    pdb_io.save(str(output))
+
+    atom_records = sum(1 for line in output.read_text().splitlines() if line.startswith(("ATOM", "HETATM")))
+    if atom_records == 0:
+        raise SystemExit(f"FATAL: built peptide {output} contains no atoms; refusing to " "report success")
 
     summary = {
         "sequence": sequence,
-        "num_residues": pose.total_residue(),
+        "num_residues": len(sequence),
         "atom_records": atom_records,
         "chain": args.chain,
         "output": str(output),
         "conformation": "extended",
+        "builder": "PeptideBuilder",
+        "builder_version": getattr(__import__("PeptideBuilder"), "__version__", "1.1.0"),
     }
     if args.json_out:
         json_out = Path(args.json_out)
