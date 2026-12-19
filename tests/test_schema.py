@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from peptide_docking.schema import (
     JobRequest,
     PeptideSpec,
+    PeptideStructureMethod,
     ReceptorSpec,
     SourceType,
 )
@@ -58,6 +59,22 @@ class TestPeptideSpec:
                 sequence="RRWQWRMKKLG",
                 conformer_count=8,
             )
+
+    def test_structure_method_defaults_to_auto(self):
+        """A sequence peptide defaults to ESMFold-with-fallback."""
+        spec = PeptideSpec(chain="B", source=SourceType.SEQUENCE, sequence="RRWQWRMKKLG")
+        assert spec.structure_method == PeptideStructureMethod.AUTO
+
+    def test_structure_method_accepts_each_choice(self):
+        """All three structure methods parse from their string value."""
+        for value in ("auto", "esmfold", "extended"):
+            spec = PeptideSpec(chain="B", source=SourceType.SEQUENCE, sequence="RRWQWRMKKLG", structure_method=value)
+            assert spec.structure_method.value == value
+
+    def test_structure_method_rejects_unknown(self):
+        """An unknown structure method is rejected at the schema boundary."""
+        with pytest.raises(ValidationError):
+            PeptideSpec(chain="B", source=SourceType.SEQUENCE, sequence="RRWQWRMKKLG", structure_method="colabfold")
 
     def test_valid_pdb_source(self):
         """Peptide from PDB file."""

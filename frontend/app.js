@@ -104,6 +104,20 @@ function escapeHtml(s) {
   }[c]));
 }
 
+/** Chosen starting-structure method for sequence-derived peptides. */
+function peptideStructureMethod() {
+  return $("peptideStructureMethod")?.value || "auto";
+}
+
+/** Human-readable label for a peptide structure-method value. */
+function structureMethodLabel(method) {
+  return {
+    auto: "ESMFold predicted (falls back to extended)",
+    esmfold: "ESMFold predicted",
+    extended: "extended backbone",
+  }[method] || method;
+}
+
 // ── Authentication ───────────────────────────────────
 function switchAuthView(view) {
   if (view === "login") {
@@ -775,9 +789,10 @@ async function submitSingle() {
   const { config, notes: cfgNotes } = buildConfig();
 
   const jobName = $("jobName").value.trim();
+  const structureMethod = peptideStructureMethod();
   const spec = {
     receptor: receptor.spec,
-    peptide: { source: "sequence", sequence: seq, chain: peptideChain },
+    peptide: { source: "sequence", sequence: seq, chain: peptideChain, structure_method: structureMethod },
     ...config,
   };
   if (jobName) spec.job_name = jobName;
@@ -785,7 +800,7 @@ async function submitSingle() {
   const notes = [
     `Job name: ${jobName || `(blank → receptor ID "${receptor.id}")`}`,
     ...receptor.notes,
-    `Peptide: ${seq} (${seq.length} residues, extended conformer built server-side, chain ${peptideChain})`,
+    `Peptide: ${seq} (${seq.length} residues, chain ${peptideChain}, starting structure: ${structureMethodLabel(structureMethod)})`,
     ...cfgNotes,
   ];
 
@@ -862,6 +877,7 @@ async function submitBatch() {
   }));
 
   const peptideChain = $("peptideChain").value.trim() || "B";
+  const structureMethod = peptideStructureMethod();
 
   $("submitBtn").textContent = "Resolving receptor…";
   const receptor = await resolveReceptor();
@@ -877,7 +893,7 @@ async function submitBatch() {
     $("submitBtn").textContent = `Submitting ${i + 1}/${peptides.length}…`;
     const spec = {
       receptor: receptor.spec,
-      peptide: { source: "sequence", sequence: p.sequence, chain: peptideChain },
+      peptide: { source: "sequence", sequence: p.sequence, chain: peptideChain, structure_method: structureMethod },
       ...config,
     };
     if (jobNameBase) spec.job_name = `${jobNameBase} - ${p.name}`;

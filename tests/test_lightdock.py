@@ -2,11 +2,13 @@
 Unit tests for LightDock adapter and docking stages.
 """
 
+import json
 import tempfile
 from pathlib import Path
 
 import pytest
 
+from peptide_docking.adapters import peptide as peptide_adapter
 from peptide_docking.adapters.lightdock import LightDockError, LightDockRunner
 from peptide_docking.adapters.peptide import PeptidePreparationError, PeptideStructure, prepare_peptide
 from peptide_docking.dag import ExecutionContext, LightDockStage, PeptidePrepStage
@@ -105,6 +107,126 @@ class TestPreparePeptideUpload:
                 relabel_chain="B",
                 validate_chain="B",
             )
+
+
+# A minimal, valid chain-B peptide the builder stubs emit so prepare_peptide's
+# load-and-validate step passes without running real ESMFold/PeptideBuilder.
+_MINI_B_PDB = """\
+ATOM      1  N   GLY B   1       0.000   0.000   0.000  1.00  0.00           N
+ATOM      2  CA  GLY B   1       1.400   0.000   0.000  1.00  0.00           C
+END
+"""
+
+
+def _make_stub(calls, label, builder, method, *, extra=None, fail=False):
+    """Build a stand-in for a sequence builder that records that it ran."""
+
+    def stub(sequence, output_path, chain_id="B", json_out=None):
+        calls.append(label)
+        if fail:
+            raise PeptidePreparationError(f"{label} unavailable in this environment")
+        Path(output_path).write_text(_MINI_B_PDB)
+        if json_out is not None:
+            summary = {"sequence": sequence, "chain": chain_id, "builder": builder, "method": method}
+            if extra:
+                summary.update(extra)
+            Path(json_out).write_text(json.dumps(summary))
+
+    return stub
+
+
+class TestPeptideStructureMethod:
+    """Sequence prep dispatches to the chosen method and falls back cleanly."""
+
+    def test_extended_uses_builder_only(self, tmp_path, monkeypatch):
+        calls = []
+        monkeypatch.setattr(
+            peptide_adapter,
+            "prepare_peptide_from_sequence",
+            _make_stub(calls, "builder", "PeptideBuilder", "extended"),
+        )
+        monkeypatch.setattr(
+            peptide_adapter,
+            "prepare_peptide_from_sequence_esmfold",
+            _make_stub(calls, "esmfold", "ESMFold", "esmfold"),
+        )
+        out = tmp_path / "peptide_prepared.pdb"
+
+        peptide = prepare_peptide(
+            source_pdb=None, sequence="GAGA", output_path=out, validate_chain="B", structure_method="extended"
+        )
+
+        assert calls == ["builder"]
+        assert peptide.has_chain("B")
+        assert json.loads(out.with_suffix(".json").read_text())["builder"] == "PeptideBuilder"
+
+    def test_esmfold_method_uses_esmfold_only(self, tmp_path, monkeypatch):
+        calls = []
+        monkeypatch.setattr(
+            peptide_adapter,
+            "prepare_peptide_from_sequence",
+            _make_stub(calls, "builder", "PeptideBuilder", "extended"),
+        )
+        monkeypatch.setattr(
+            peptide_adapter,
+            "prepare_peptide_from_sequence_esmfold",
+            _make_stub(calls, "esmfold", "ESMFold", "esmfold", extra={"mean_plddt": 70.0}),
+        )
+        out = tmp_path / "peptide_prepared.pdb"
+
+        prepare_peptide(
+            source_pdb=None, sequence="GAGA", output_path=out, validate_chain="B", structure_method="esmfold"
+        )
+
+        assert calls == ["esmfold"]
+        meta = json.loads(out.with_suffix(".json").read_text())
+        assert meta["method"] == "esmfold"
+        assert "fallback_from" not in meta
+
+    def test_auto_prefers_esmfold_when_available(self, tmp_path, monkeypatch):
+        calls = []
+        monkeypatch.setattr(
+            peptide_adapter,
+            "prepare_peptide_from_sequence",
+            _make_stub(calls, "builder", "PeptideBuilder", "extended"),
+        )
+        monkeypatch.setattr(
+            peptide_adapter,
+            "prepare_peptide_from_sequence_esmfold",
+            _make_stub(calls, "esmfold", "ESMFold", "esmfold"),
+        )
+        out = tmp_path / "peptide_prepared.pdb"
+
+        prepare_peptide(source_pdb=None, sequence="GAGA", output_path=out, validate_chain="B", structure_method="auto")
+
+        assert calls == ["esmfold"]
+        assert "fallback_from" not in json.loads(out.with_suffix(".json").read_text())
+
+    def test_auto_falls_back_to_builder_when_esmfold_fails(self, tmp_path, monkeypatch):
+        calls = []
+        monkeypatch.setattr(
+            peptide_adapter,
+            "prepare_peptide_from_sequence",
+            _make_stub(calls, "builder", "PeptideBuilder", "extended"),
+        )
+        monkeypatch.setattr(
+            peptide_adapter,
+            "prepare_peptide_from_sequence_esmfold",
+            _make_stub(calls, "esmfold", "ESMFold", "esmfold", fail=True),
+        )
+        out = tmp_path / "peptide_prepared.pdb"
+
+        peptide = prepare_peptide(
+            source_pdb=None, sequence="GAGA", output_path=out, validate_chain="B", structure_method="auto"
+        )
+
+        # ESMFold was tried first, then the builder produced the structure.
+        assert calls == ["esmfold", "builder"]
+        assert peptide.has_chain("B")
+        meta = json.loads(out.with_suffix(".json").read_text())
+        assert meta["builder"] == "PeptideBuilder"
+        assert meta["fallback_from"] == "esmfold"
+        assert "unavailable" in meta["fallback_reason"]
 
 
 class TestLightDockRunner:

@@ -2,18 +2,58 @@
 
 ## Peptide sequence preparation
 
-Sequence-derived peptides use [PeptideBuilder](https://github.com/clauswilke/PeptideBuilder)
-1.1.0, which is a direct project dependency with no separate licensed engine
-environment. It generates one extended model with chain B:
+A sequence-derived peptide is turned into a starting 3D structure by one of two
+local methods, chosen per job via `peptide.structure_method`:
+
+- **`esmfold`** / **`auto`** (default) — predict a *folded* conformation with
+  local [ESMFold](https://github.com/facebookresearch/esm) (`facebook/esmfold_v1`,
+  single sequence, no MSA). `auto` falls back to the extended builder if ESMFold
+  is unavailable. A folded start usually fits the binding site better than a
+  forced-extended chain, which is then refined by LightDock ANM + FlexPepDock.
+- **`extended`** — a forced extended backbone from
+  [PeptideBuilder](https://github.com/clauswilke/PeptideBuilder) 1.1.0, a direct
+  project dependency needing no separate environment.
+
+Nothing is sent off the host in either case. ESMFold downloads its weights once
+to the HuggingFace cache; after that, inference is fully local.
 
 ```bash
-uv pip install -e .
+# Extended backbone (PeptideBuilder, in the main .venv):
 uv run python scripts/build_peptide_from_sequence.py \
-  --sequence RRWQWRMKKLG \
-  --output peptide_init_00.pdb \
-  --chain B \
+  --sequence RRWQWRMKKLG --output peptide_init_00.pdb --chain B \
+  --json-out peptide_init_00.json
+
+# ESMFold prediction (in .venv-fold, see below):
+.venv-fold/bin/python scripts/fold_peptide_esmfold.py \
+  --sequence RRWQWRMKKLG --output peptide_init_00.pdb --chain B \
   --json-out peptide_init_00.json
 ```
+
+### ESMFold — `.venv-fold`
+
+ESMFold needs PyTorch + Transformers, which conflict with the LightDock and
+pipeline environments, so it runs out-of-process in its own venv, like the
+other engines. Not checked into git; a fresh clone must build it before
+`esmfold`/`auto` sequence jobs can fold.
+
+```bash
+uv venv --python 3.11 .venv-fold
+VIRTUAL_ENV=$PWD/.venv-fold uv pip install torch transformers accelerate scipy einops
+# First fold downloads ~2.8 GB of weights to ~/.cache/huggingface.
+```
+
+Verified: `torch 2.16.0+cu132`, `transformers 5.27.1`, CUDA on an RTX 3060 (12 GB).
+
+Memory notes (`scripts/fold_peptide_esmfold.py` handles these automatically):
+
+- The `facebook/esmfold_v1` language model is 3B parameters — **12 GB in fp32**,
+  too large to even load onto a 12 GB card. The script casts the LM to fp16 on
+  the CPU *before* moving it to the GPU (~6 GB) and keeps the small folding
+  trunk in fp32.
+- `--device auto` (default) uses CUDA only when ≥ 8 GB VRAM is free, otherwise
+  CPU. The GPU on this host is shared with a desktop session, so a tight-VRAM
+  moment degrades to CPU rather than crashing the job.
+- Set `HF_HUB_OFFLINE=1` to forbid any network access after the first download.
 
 The two scientific engines this pipeline drives — **LightDock** (rigid-body
 docking) and **Rosetta FlexPepDock** (peptide refinement) — each live in their

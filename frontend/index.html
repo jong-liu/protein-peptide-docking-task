@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Protein-Peptide Docking Platform</title>
   <script src="https://3Dmol.org/build/3Dmol-min.js"></script>
-  <link rel="stylesheet" href="./style.css?v=20261220b" />
+  <link rel="stylesheet" href="./style.css?v=20261219esm" />
 </head>
 <body>
   <!-- Login overlay -->
@@ -133,7 +133,18 @@
               <label>Peptide sequence
                 <input id="peptideSeq" type="text" placeholder="RPKLGYAA (single peptide, ≤100 residues)" />
               </label>
-              <small class="muted">The server builds an extended backbone conformer with PyRosetta as the docking starting point.</small>
+              <label>Starting structure (from sequence)
+                <select id="peptideStructureMethod">
+                  <option value="auto" selected>ESMFold predicted (recommended)</option>
+                  <option value="esmfold">ESMFold predicted (fail if unavailable)</option>
+                  <option value="extended">Extended backbone (PeptideBuilder)</option>
+                </select>
+              </label>
+              <small class="muted">
+                ESMFold predicts a folded starting conformation locally (on this server, nothing is sent out);
+                it falls back to an extended backbone if unavailable. A folded start usually fits the binding
+                site better than a forced-extended chain. Also applies to CSV batch sequences.
+              </small>
             </div>
             <div id="peptide-pdb-input" hidden>
               <label>Peptide PDB file
@@ -320,6 +331,6 @@ pep3,GWWRLALKGA</pre>
     </footer>
   </div>
 
-  <script src="./app.js?v=20261220b"></script>
+  <script src="./app.js?v=20261219esm"></script>
 </body>
 </html>

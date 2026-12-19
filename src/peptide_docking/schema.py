@@ -23,6 +23,22 @@ class SourceType(str, Enum):
     PDB = "pdb"
 
 
+class PeptideStructureMethod(str, Enum):
+    """How to turn a peptide *sequence* into a starting 3D structure.
+
+    Only applies when the peptide source is a sequence; a PDB upload already
+    carries coordinates. All methods run locally — nothing is sent off the host.
+    """
+
+    # Predict a folded structure with local ESMFold; if that fails, fall back
+    # to the extended-backbone builder. This is the default.
+    AUTO = "auto"
+    # Predict with ESMFold only; fail loudly if ESMFold is unavailable.
+    ESMFOLD = "esmfold"
+    # Forced extended-backbone conformer (PeptideBuilder); no folding.
+    EXTENDED = "extended"
+
+
 class ReceptorSpec(BaseModel):
     """Receptor (protein) input specification."""
 
@@ -56,7 +72,11 @@ class PeptideSpec(BaseModel):
         default=1,
         ge=1,
         le=1,
-        description="Number of sequence-derived extended peptide conformers (currently one)",
+        description="Number of sequence-derived peptide conformers (currently one)",
+    )
+    structure_method: PeptideStructureMethod = Field(
+        default=PeptideStructureMethod.AUTO,
+        description="How to model a sequence-derived peptide structure (ignored for PDB uploads)",
     )
 
     @model_validator(mode="after")

@@ -65,6 +65,8 @@ jobs/
 # LightDock 需 Python 3.11 + numpy<2；PyRosetta 需 numpy>=2，故不能共用
 .venv-engine/
 .venv-rosetta/
+# ESMFold（torch + transformers，本機 GPU/CPU 摺疊 peptide 結構）
+.venv-fold/
 
 # Claude Code 工作目錄——最常見 token 洩漏來源，永不 commit
 .claude/

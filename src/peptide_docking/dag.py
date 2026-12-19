@@ -380,12 +380,28 @@ class PeptidePrepStage(StubStage):
                     output_path=init_output_path,
                     conformer_count=peptide.conformer_count,
                     validate_chain=PEPTIDE_CHAIN_ID,
+                    structure_method=peptide.structure_method.value,
                 )
                 shutil.copy2(init_output_path, output_path)
-                desc = "Prepared peptide (1 extended conformer, chain B)"
 
+                # Describe by the method that actually produced the structure
+                # (ESMFold may have fallen back to the extended builder).
                 init_summary_path = init_output_path.with_suffix(".json")
+                desc = "Prepared peptide (sequence-derived, chain B)"
                 if init_summary_path.is_file():
+                    try:
+                        meta = json.loads(init_summary_path.read_text())
+                    except (OSError, ValueError):
+                        meta = {}
+                    builder = meta.get("builder", "")
+                    if meta.get("method") == "esmfold" and "fallback_from" not in meta:
+                        plddt = meta.get("mean_plddt")
+                        plddt_txt = f", mean pLDDT {plddt}" if plddt is not None else ""
+                        desc = f"Prepared peptide (ESMFold predicted, chain B{plddt_txt})"
+                    elif "fallback_from" in meta:
+                        desc = "Prepared peptide (extended backbone, chain B; ESMFold fell back)"
+                    elif builder == "PeptideBuilder":
+                        desc = "Prepared peptide (extended backbone, chain B)"
                     ctx.manifest.add_artifact(
                         file_path=str(init_summary_path),
                         stage=self.name,
