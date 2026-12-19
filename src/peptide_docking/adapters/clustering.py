@@ -29,14 +29,23 @@ class PoseInfo:
 class RMSDCalculator:
     """Compute all-pairs RMSD for pose comparison."""
 
+    # The peptide is always chain B in the normalized complexes this pipeline
+    # produces (lightdock.PEPTIDE_CHAIN_ID / pdb_utils.normalize_complex relabel
+    # it to B regardless of the input chain). Clustering compares *peptide* CA
+    # positions in the shared receptor frame, so the default must be B. It was
+    # "P" before, which matched nothing: every pose fell through to the dummy
+    # fallback below, every pairwise RMSD came out 0, and all poses collapsed
+    # into a single cluster.
+    PEPTIDE_CHAIN_ID = "B"
+
     @staticmethod
-    def _get_ca_coords(pdb_path: Path, chain_id: str = "P") -> Optional[np.ndarray]:
+    def _get_ca_coords(pdb_path: Path, chain_id: str = PEPTIDE_CHAIN_ID) -> Optional[np.ndarray]:
         """
         Extract CA coordinates from a PDB file.
 
         Args:
             pdb_path: Path to PDB file
-            chain_id: Chain identifier (default "P" for peptide)
+            chain_id: Chain identifier (default "B", the peptide chain)
 
         Returns:
             Array of shape (N, 3) with CA coordinates, or None if extraction fails
@@ -80,12 +89,23 @@ class RMSDCalculator:
         diff = coords1 - coords2
         return float(np.sqrt(np.mean(np.sum(diff**2, axis=1))))
 
-    def compute_pairwise_rmsd(self, pose_paths: list[Path]) -> np.ndarray:
+    # Distance assigned between a pose whose peptide chain could not be read and
+    # any other pose. Deliberately large so such a pose is pushed into its own
+    # cluster instead of silently merging. Finite (not inf) so scipy linkage can
+    # still run. A pose landing here signals a real problem -- see the warning in
+    # compute_pairwise_rmsd and RMSDClusteringStage.
+    _UNREADABLE_DISTANCE = 1.0e6
+
+    def compute_pairwise_rmsd(self, pose_paths: list[Path], peptide_chain: str = PEPTIDE_CHAIN_ID) -> np.ndarray:
         """
-        Compute all-pairs RMSD matrix.
+        Compute all-pairs peptide-CA RMSD matrix.
+
+        Poses share the receptor frame, so this is a direct (un-superposed) RMSD
+        of peptide CA atoms -- the quantity that distinguishes binding modes.
 
         Args:
             pose_paths: List of PDB file paths
+            peptide_chain: Chain id of the peptide (default "B")
 
         Returns:
             Square RMSD distance matrix of shape (N, N)
@@ -94,16 +114,21 @@ class RMSDCalculator:
         rmsd_matrix = np.zeros((n, n))
 
         all_coords = []
+        self.unreadable_poses: list[Path] = []
         for pdb_path in pose_paths:
-            coords = self._get_ca_coords(pdb_path)
+            coords = self._get_ca_coords(pdb_path, chain_id=peptide_chain)
             if coords is None:
-                # Fallback: use dummy coords (high RMSD to all)
-                coords = np.zeros((1, 3))
+                self.unreadable_poses.append(Path(pdb_path))
             all_coords.append(coords)
 
         for i in range(n):
             for j in range(i + 1, n):
-                rmsd = self._compute_rmsd(all_coords[i], all_coords[j])
+                if all_coords[i] is None or all_coords[j] is None:
+                    # Do NOT treat a missing chain as RMSD 0: that is exactly the
+                    # bug that merged every pose into one cluster. Keep them apart.
+                    rmsd = self._UNREADABLE_DISTANCE
+                else:
+                    rmsd = self._compute_rmsd(all_coords[i], all_coords[j])
                 rmsd_matrix[i, j] = rmsd
                 rmsd_matrix[j, i] = rmsd
 
@@ -265,6 +290,7 @@ def run_clustering_pipeline(
     rmsd_cutoff: float = 2.0,
     top_n: int = 9,
     diversity_floor: float = 1.0,
+    peptide_chain: str = RMSDCalculator.PEPTIDE_CHAIN_ID,
 ) -> dict:
     """
     Full clustering pipeline: compute RMSD, cluster, select top-N.
@@ -290,7 +316,7 @@ def run_clustering_pipeline(
 
     # Compute RMSD
     calc = RMSDCalculator()
-    rmsd_matrix = calc.compute_pairwise_rmsd(pose_pdb_files)
+    rmsd_matrix = calc.compute_pairwise_rmsd(pose_pdb_files, peptide_chain=peptide_chain)
 
     # Cluster
     engine = ClusteringEngine()

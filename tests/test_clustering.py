@@ -62,6 +62,43 @@ class TestRMSDCalculator:
         coords = calc._get_ca_coords(receptor_pdb, chain_id="Z")
         assert coords is None
 
+    def test_pairwise_rmsd_uses_peptide_chain_b(self, tmp_path):
+        """RMSD is measured on peptide chain B, ignoring the receptor.
+
+        Regression for the bug where the default chain was 'P' (matching
+        nothing): every pose fell back to dummy coords, all RMSD came out 0, and
+        clustering collapsed to a single cluster.
+        """
+        receptor = "ATOM      1  CA  ALA A   1       0.000   0.000   0.000  1.00  0.00           C\n"
+        # Identical receptor (chain A); peptide (chain B) translated 5 A on x.
+        c1 = tmp_path / "c1.pdb"
+        c2 = tmp_path / "c2.pdb"
+        c1.write_text(
+            receptor + "ATOM      2  CA  GLY B   1       1.000   0.000   0.000  1.00  0.00           C\nEND\n"
+        )
+        c2.write_text(
+            receptor + "ATOM      2  CA  GLY B   1       6.000   0.000   0.000  1.00  0.00           C\nEND\n"
+        )
+
+        calc = RMSDCalculator()
+        m = calc.compute_pairwise_rmsd([c1, c2])
+        # Peptide moved 5 A; the identical receptor must not dilute it to ~0.
+        assert abs(m[0, 1] - 5.0) < 1e-6
+        assert not calc.unreadable_poses
+
+    def test_pairwise_rmsd_flags_missing_peptide_chain(self, tmp_path):
+        """A pose lacking the peptide chain is kept apart (large distance) and
+        recorded, never silently merged at RMSD 0."""
+        with_b = tmp_path / "with_b.pdb"
+        without_b = tmp_path / "without_b.pdb"
+        with_b.write_text("ATOM      1  CA  GLY B   1       0.000   0.000   0.000  1.00  0.00           C\nEND\n")
+        without_b.write_text("ATOM      1  CA  ALA A   1       0.000   0.000   0.000  1.00  0.00           C\nEND\n")
+
+        calc = RMSDCalculator()
+        m = calc.compute_pairwise_rmsd([with_b, without_b])
+        assert m[0, 1] >= RMSDCalculator._UNREADABLE_DISTANCE
+        assert without_b in calc.unreadable_poses
+
 
 class TestClusteringEngine:
     """Tests for hierarchical clustering."""

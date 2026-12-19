@@ -602,9 +602,29 @@ class PoseFilteringStage(StubStage):
         retain_poses = ctx.job_spec.filtering.retain_poses
         filtered_poses = pose_files[: min(retain_poses, len(pose_files))]
 
+        # LightDock rigid-body score per source pose, so the filtered copies can
+        # carry it even though they are renamed. Keyed by the source pose's own
+        # file name (pose_001.pdb ...), as written in the engine's ranking.json.
+        ld_score_by_source: dict[str, float] = {}
+        ranking_file = ctx.output_dir / "lightdock" / "poses" / "ranking.json"
+        if ranking_file.is_file():
+            try:
+                for entry in json.loads(ranking_file.read_text()):
+                    pose, score = entry.get("pose"), entry.get("score")
+                    if pose is not None and score is not None:
+                        ld_score_by_source[pose] = score
+            except (json.JSONDecodeError, OSError):
+                pass
+
         # Save filtered pose list
         filtered_dir = ctx.output_dir / "filtered_poses"
         filtered_dir.mkdir(parents=True, exist_ok=True)
+
+        # Map each filtered copy's name to its LightDock score. The filtering
+        # here renames pose_001.pdb (best) -> pose_000.pdb etc., so clustering and
+        # top-selection -- which see only the filtered names -- otherwise lose the
+        # score. Persisted alongside the poses as scores.json.
+        filtered_scores: dict[str, dict] = {}
 
         for idx, pose_pdb in enumerate(filtered_poses):
             # Create symlink to avoid copying large files
@@ -614,12 +634,19 @@ class PoseFilteringStage(StubStage):
                 with open(output_link, "w") as dst:
                     dst.write(src.read())
 
+            filtered_scores[output_link.name] = {
+                "lightdock_score": ld_score_by_source.get(pose_pdb.name),
+                "source_pose": pose_pdb.name,
+            }
+
             ctx.manifest.add_artifact(
                 file_path=str(output_link),
                 stage=self.name,
                 description=f"Filtered pose {idx}",
                 compute_hash=False,  # Skip hash for performance
             )
+
+        (filtered_dir / "scores.json").write_text(json.dumps(filtered_scores, indent=2))
 
     def verify(self, ctx: ExecutionContext) -> None:
         """Verify filtered poses exist."""
@@ -917,9 +944,19 @@ class RMSDClusteringStage(StubStage):
             ctx.manifest.warnings.append("No poses for clustering")
             return
 
-        # Compute RMSD
+        # Compute RMSD on the peptide chain. The poses are receptor(A)+peptide(B)
+        # complexes in a shared frame, so RMSDCalculator's default chain "B" is
+        # what distinguishes binding modes.
         calc = RMSDCalculator()
-        rmsd_matrix = calc.compute_pairwise_rmsd(all_poses)
+        rmsd_matrix = calc.compute_pairwise_rmsd(all_poses, peptide_chain=RMSDCalculator.PEPTIDE_CHAIN_ID)
+
+        # A pose whose peptide chain could not be read is a real problem: surface
+        # it rather than letting it distort the clustering silently.
+        if getattr(calc, "unreadable_poses", None):
+            names = ", ".join(p.name for p in calc.unreadable_poses)
+            ctx.manifest.warnings.append(
+                f"Clustering could not read peptide chain '{RMSDCalculator.PEPTIDE_CHAIN_ID}' in: {names}"
+            )
 
         # Cluster
         config = ctx.job_spec.clustering
@@ -993,9 +1030,48 @@ def _load_refinement_scores(flexpeptide_dir: Path) -> dict:
     return result
 
 
-def _score_sort_key(score: Optional[float]):
-    """Sort key placing lower (better) Rosetta scores first and unscored last."""
-    return (score is None, score if score is not None else 0.0)
+def _load_lightdock_scores(filtered_dir: Path) -> dict:
+    """
+    Map each filtered pose's file name to its LightDock rigid-body score.
+
+    Written by PoseFilteringStage as filtered_poses/scores.json, because the
+    filtering step renames the engine's pose files and the score would otherwise
+    be lost. Empty when the file is absent (e.g. an old run).
+    """
+    scores_file = filtered_dir / "scores.json"
+    if not scores_file.exists():
+        return {}
+    try:
+        data = json.loads(scores_file.read_text())
+    except (json.JSONDecodeError, OSError):
+        return {}
+    result: dict = {}
+    for name, info in data.items():
+        score = info.get("lightdock_score") if isinstance(info, dict) else None
+        if score is not None:
+            result[name] = float(score)
+    return result
+
+
+# Score-type labels carried through selection and into the report, so a
+# rigid-body LightDock score is never silently presented as a refined one.
+SCORE_TYPE_FLEXPEPDOCK = "flexpepdock_total_score"  # Rosetta REU, lower is better
+SCORE_TYPE_LIGHTDOCK = "lightdock_rigid_body"  # DFIRE-based, HIGHER is better
+
+
+def _selection_sort_value(score: Optional[float], score_type: Optional[str]) -> float:
+    """
+    Ordering value so the best pose sorts first, regardless of score convention.
+
+    FlexPepDock total_score is better when lower (more negative); LightDock's
+    score is better when higher. Negating the LightDock score lets a single
+    ascending sort rank both correctly. Unscored poses sort last.
+    """
+    if score is None:
+        return float("inf")
+    if score_type == SCORE_TYPE_LIGHTDOCK:
+        return -score
+    return score
 
 
 class Top9SelectionStage(StubStage):
@@ -1020,14 +1096,27 @@ class Top9SelectionStage(StubStage):
         clustering_dir = ctx.output_dir / "clustering"
         cluster_file = clustering_dir / "clusters.json"
         flexpeptide_dir = ctx.output_dir / "flexpeptide"
+        filtered_dir = ctx.output_dir / "filtered_poses"
 
-        # Join each candidate pose to its refined energy so the selection -- and
-        # the final report downstream -- carry real scores instead of the 0.0
-        # placeholder they used to show.
-        score_by_name = _load_refinement_scores(flexpeptide_dir)
+        # Join each candidate pose to a real score. Prefer the FlexPepDock refined
+        # energy; when refinement was skipped, fall back to the rigid-body
+        # LightDock score so the report is never blank -- labelled by type so a
+        # LightDock score is never mistaken for a refined one (they use opposite
+        # better-is conventions and different scales).
+        refinement_by_name = _load_refinement_scores(flexpeptide_dir)
+        lightdock_by_name = _load_lightdock_scores(filtered_dir)
 
-        def score_of(pdb_path) -> Optional[float]:
-            return score_by_name.get(Path(pdb_path).name)
+        def resolve_score(pdb_path) -> tuple[Optional[float], Optional[str]]:
+            name = Path(pdb_path).name
+            if name in refinement_by_name:
+                return refinement_by_name[name], SCORE_TYPE_FLEXPEPDOCK
+            if name in lightdock_by_name:
+                return lightdock_by_name[name], SCORE_TYPE_LIGHTDOCK
+            return None, None
+
+        def sort_key(pdb_path) -> float:
+            score, score_type = resolve_score(pdb_path)
+            return _selection_sort_value(score, score_type)
 
         top_n = ctx.job_spec.output.top_complexes
         num_clusters = 0
@@ -1035,16 +1124,17 @@ class Top9SelectionStage(StubStage):
         if not cluster_file.exists():
             ctx.manifest.warnings.append("No clustering data; selecting top poses by score")
             # Fallback: rank every available pose by score directly.
-            filtered_dir = ctx.output_dir / "filtered_poses"
-
             all_poses: list[Path] = []
             if flexpeptide_dir.exists():
                 all_poses.extend(flexpeptide_dir.glob("pose_*_refined.pdb"))
             if not all_poses and filtered_dir.exists():
                 all_poses.extend(filtered_dir.glob("pose_*.pdb"))
 
-            ranked = sorted(all_poses, key=lambda p: _score_sort_key(score_of(p)))
-            selected = [{"pdb_path": str(p), "score": score_of(p), "cluster_id": None} for p in ranked[:top_n]]
+            ranked = sorted(all_poses, key=sort_key)
+            selected = []
+            for p in ranked[:top_n]:
+                score, score_type = resolve_score(p)
+                selected.append({"pdb_path": str(p), "score": score, "score_type": score_type, "cluster_id": None})
         else:
             with open(cluster_file, "r") as f:
                 cluster_data = json.load(f)
@@ -1056,23 +1146,25 @@ class Top9SelectionStage(StubStage):
             for assign in assignments:
                 cluster_map.setdefault(assign["cluster_id"], []).append(assign)
 
-            # One representative per cluster: the lowest-total-score pose in it,
-            # so each reported binding mode is shown by its best decoy rather
-            # than by whichever pose happened to be listed first.
+            # One representative per cluster: the best-scoring pose in it, so each
+            # reported binding mode is shown by its best decoy rather than by
+            # whichever pose happened to be listed first.
             representatives = []
             for cid, members in cluster_map.items():
-                best = min(members, key=lambda a: _score_sort_key(score_of(a["pdb_path"])))
+                best = min(members, key=lambda a: sort_key(a["pdb_path"]))
+                score, score_type = resolve_score(best["pdb_path"])
                 representatives.append(
                     {
                         "pdb_path": best["pdb_path"],
                         "cluster_id": int(cid),
-                        "score": score_of(best["pdb_path"]),
+                        "score": score,
+                        "score_type": score_type,
                     }
                 )
 
-            # Rank the representatives by score so rank 1 is the best binding
-            # mode overall, then keep the top N.
-            representatives.sort(key=lambda r: _score_sort_key(r["score"]))
+            # Rank the representatives so rank 1 is the best binding mode overall,
+            # then keep the top N.
+            representatives.sort(key=lambda r: _selection_sort_value(r["score"], r.get("score_type")))
             selected = representatives[:top_n]
 
         # Assign ranks after the final ordering is fixed.
@@ -1092,6 +1184,7 @@ class Top9SelectionStage(StubStage):
                     "rank": item["rank"],
                     "pdb_path": item["pdb_path"],
                     "score": item["score"],
+                    "score_type": item.get("score_type"),
                     "cluster_id": item["cluster_id"],
                 }
                 for item in selected
@@ -1169,18 +1262,24 @@ class ReportStage(StubStage):
         with open(selection_file, "r") as f:
             selection_data = json.load(f)
 
-        # Carry the real refined score and cluster id through to the report.
-        # A pose without a score (refinement skipped) is written as blank
-        # rather than a fabricated 0.0.
+        # Carry the real score, its type, and the cluster id through to the
+        # report. A pose without a score is written as blank rather than a
+        # fabricated 0.0; the score_type column says whether a present score is a
+        # FlexPepDock refined energy or a rigid-body LightDock score.
         pose_selections = [
             {
                 "rank": item["rank"],
                 "pdb_path": item["pdb_path"],
                 "score": item["score"] if item.get("score") is not None else "",
+                "score_type": item.get("score_type") or "",
                 "cluster_id": item["cluster_id"] if item.get("cluster_id") is not None else "",
             }
             for item in selection_data.get("selected_poses", [])
         ]
+
+        # One score type for the whole run (all poses share it), for the summary.
+        score_types = {s["score_type"] for s in pose_selections if s["score_type"]}
+        run_score_type = score_types.pop() if len(score_types) == 1 else (",".join(sorted(score_types)) or "none")
 
         # Generate report
         try:
@@ -1211,6 +1310,8 @@ class ReportStage(StubStage):
                 num_poses_total=selection_data.get("num_selected", 0),
                 num_poses_selected=len(pose_paths),
                 num_clusters=selection_data.get("num_clusters", 0),
+                score_type=run_score_type,
+                refinement_enabled=ctx.job_spec.refinement.enabled,
             )
             ctx.manifest.add_artifact(
                 file_path=str(summary_path),

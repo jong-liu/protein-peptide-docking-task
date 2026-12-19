@@ -45,7 +45,11 @@ class ReportGenerator:
             output_file = self.report_dir / "ranked_poses.csv"
 
         with open(output_file, "w", newline="") as f:
-            fieldnames = ["rank", "pdb_path", "score", "cluster_id", "file_size_kb"]
+            # score_type labels the score so a rigid-body LightDock score
+            # (higher = better) is never mistaken for a FlexPepDock refined
+            # energy (lower = better). Blank score + blank type means the pose
+            # carried no score (never a fabricated 0.0).
+            fieldnames = ["rank", "pdb_path", "score", "score_type", "cluster_id", "file_size_kb"]
             writer = csv.DictWriter(f, fieldnames=fieldnames)
             writer.writeheader()
 
@@ -57,7 +61,8 @@ class ReportGenerator:
                 row = {
                     "rank": pose.get("rank", "?"),
                     "pdb_path": pose.get("pdb_path", ""),
-                    "score": pose.get("score", "?"),
+                    "score": pose.get("score", ""),
+                    "score_type": pose.get("score_type", ""),
                     "cluster_id": pose.get("cluster_id", ""),
                     "file_size_kb": f"{file_size_kb:.1f}",
                 }
@@ -97,12 +102,24 @@ class ReportGenerator:
 
         return copied_files
 
+    # Human-readable note per score type, so the summary explains the scale and
+    # direction rather than leaving the reader to guess.
+    _SCORE_TYPE_NOTES = {
+        "flexpepdock_total_score": "Rosetta FlexPepDock total_score in REU; lower (more negative) is better.",
+        "lightdock_rigid_body": (
+            "LightDock rigid-body score (refinement was off); higher is better. "
+            "Not comparable to FlexPepDock energies."
+        ),
+    }
+
     def generate_summary_json(
         self,
         job_id: str,
         num_poses_total: int,
         num_poses_selected: int,
         num_clusters: int,
+        score_type: Optional[str] = None,
+        refinement_enabled: Optional[bool] = None,
         output_file: Optional[Path] = None,
     ) -> Path:
         """
@@ -113,6 +130,8 @@ class ReportGenerator:
             num_poses_total: Total poses generated
             num_poses_selected: Top N selected
             num_clusters: Number of clusters
+            score_type: Which score the poses carry (labels scale/direction)
+            refinement_enabled: Whether FlexPepDock refinement ran
             output_file: Output JSON path (default: report/summary.json)
 
         Returns:
@@ -126,6 +145,9 @@ class ReportGenerator:
             "num_poses_total": num_poses_total,
             "num_poses_selected": num_poses_selected,
             "num_clusters": num_clusters,
+            "score_type": score_type,
+            "score_note": self._SCORE_TYPE_NOTES.get(score_type or "", ""),
+            "refinement_enabled": refinement_enabled,
             "ranked_poses_csv": str(self.report_dir / "ranked_poses.csv"),
             "poses_directory": str(self.report_dir / "poses"),
         }

@@ -469,12 +469,68 @@ class TestTopSelectionAndReport:
         report_dir = ctx.output_dir / "report"
         summary = json.loads((report_dir / "summary.json").read_text())
         assert summary["num_clusters"] == 2
+        # These seeded scores are FlexPepDock refined energies.
+        assert summary["score_type"] == "flexpepdock_total_score"
 
         csv_text = (report_dir / "ranked_poses.csv").read_text()
+        header = csv_text.splitlines()[0].split(",")
+        assert header == ["rank", "pdb_path", "score", "score_type", "cluster_id", "file_size_kb"]
         rows = [r.split(",") for r in csv_text.strip().splitlines()[1:]]
         # Real scores reach the score column -- not the old 0.0 placeholder.
         assert rows[0][2] == "39.0"
         assert rows[1][2] == "42.0"
-        # cluster_id column is populated from the clustering stage.
-        assert rows[0][3] == "1"
-        assert rows[1][3] == "2"
+        # Score type labels the column so it cannot be mistaken for a LightDock score.
+        assert rows[0][3] == "flexpepdock_total_score"
+        # cluster_id column (now shifted right by the score_type column).
+        assert rows[0][4] == "1"
+        assert rows[1][4] == "2"
+
+    def test_report_uses_lightdock_score_when_refinement_off(self, sample_job_spec, tmp_path):
+        """With refinement off, the rigid-body LightDock score fills the report,
+        labelled as such, and ranked highest-first (LightDock: higher = better)."""
+        import json as _json
+
+        job_dict = sample_job_spec.copy()
+        job_dict["refinement"] = {"enabled": False}
+        ctx = self._context(job_dict, tmp_path, top_complexes=9)
+
+        # Seed filtered poses + a LightDock score map (no flexpeptide dir).
+        filtered = ctx.output_dir / "filtered_poses"
+        filtered.mkdir(parents=True, exist_ok=True)
+        ld = {"pose_000.pdb": 14.1, "pose_001.pdb": 9.0, "pose_002.pdb": 11.5}
+        for name in ld:
+            (filtered / name).write_text("ATOM\nTER\nEND\n")
+        (filtered / "scores.json").write_text(
+            _json.dumps({n: {"lightdock_score": s, "source_pose": n} for n, s in ld.items()})
+        )
+        clustering = ctx.output_dir / "clustering"
+        clustering.mkdir(parents=True, exist_ok=True)
+        (clustering / "clusters.json").write_text(
+            _json.dumps(
+                {
+                    "num_poses": 3,
+                    "num_clusters": 3,
+                    "assignments": [
+                        {"pose_id": 0, "pdb_path": str(filtered / "pose_000.pdb"), "cluster_id": 1},
+                        {"pose_id": 1, "pdb_path": str(filtered / "pose_001.pdb"), "cluster_id": 2},
+                        {"pose_id": 2, "pdb_path": str(filtered / "pose_002.pdb"), "cluster_id": 3},
+                    ],
+                }
+            )
+        )
+
+        Top9SelectionStage().run(ctx)
+        ReportStage().run(ctx)
+
+        summary = json.loads((ctx.output_dir / "report" / "summary.json").read_text())
+        assert summary["score_type"] == "lightdock_rigid_body"
+        assert summary["refinement_enabled"] is False
+
+        rows = [
+            r.split(",") for r in (ctx.output_dir / "report" / "ranked_poses.csv").read_text().strip().splitlines()[1:]
+        ]
+        # Higher LightDock score ranks first: 14.1 > 11.5 > 9.0.
+        assert rows[0][2] == "14.1"
+        assert rows[0][3] == "lightdock_rigid_body"
+        assert rows[1][2] == "11.5"
+        assert rows[2][2] == "9.0"
