@@ -14,6 +14,7 @@ from peptide_docking.dag import (
     InputValidationStage,
     PipelineDAG,
     ReportStage,
+    ScoringQCStage,
     Top9SelectionStage,
     build_default_dag,
 )
@@ -524,13 +525,105 @@ class TestTopSelectionAndReport:
 
         summary = json.loads((ctx.output_dir / "report" / "summary.json").read_text())
         assert summary["score_type"] == "lightdock_rigid_body"
-        assert summary["refinement_enabled"] is False
 
-        rows = [
-            r.split(",") for r in (ctx.output_dir / "report" / "ranked_poses.csv").read_text().strip().splitlines()[1:]
-        ]
-        # Higher LightDock score ranks first: 14.1 > 11.5 > 9.0.
-        assert rows[0][2] == "14.1"
-        assert rows[0][3] == "lightdock_rigid_body"
-        assert rows[1][2] == "11.5"
-        assert rows[2][2] == "9.0"
+    def test_selection_prefers_consensus_ranking_when_available(self, sample_job_spec, tmp_path):
+        """If scoring-qc emitted consensus scores, they drive ranking order."""
+        import json as _json
+
+        ctx = self._context(sample_job_spec, tmp_path, top_complexes=2)
+        filtered = ctx.output_dir / "filtered_poses"
+        filtered.mkdir(parents=True, exist_ok=True)
+
+        # Raw LightDock would rank pose_000 above pose_001 (higher is better).
+        for name in ("pose_000.pdb", "pose_001.pdb"):
+            (filtered / name).write_text("ATOM\nTER\nEND\n")
+        (filtered / "scores.json").write_text(
+            _json.dumps(
+                {
+                    "pose_000.pdb": {"lightdock_score": 50.0, "source_pose": "pose_001.pdb"},
+                    "pose_001.pdb": {"lightdock_score": 10.0, "source_pose": "pose_002.pdb"},
+                }
+            )
+        )
+
+        # But scoring-qc consensus prefers pose_001.
+        scoring = ctx.output_dir / "scoring"
+        scoring.mkdir(parents=True, exist_ok=True)
+        (scoring / "consensus_scores.json").write_text(
+            _json.dumps(
+                {
+                    "consensus_type": "normalized_consensus",
+                    "rows": [
+                        {"pose_name": "pose_001.pdb", "consensus_score": 0.95},
+                        {"pose_name": "pose_000.pdb", "consensus_score": 0.10},
+                    ],
+                }
+            )
+        )
+
+        clustering = ctx.output_dir / "clustering"
+        clustering.mkdir(parents=True, exist_ok=True)
+        (clustering / "clusters.json").write_text(
+            _json.dumps(
+                {
+                    "num_poses": 2,
+                    "num_clusters": 2,
+                    "assignments": [
+                        {"pose_id": 0, "pdb_path": str(filtered / "pose_000.pdb"), "cluster_id": 1},
+                        {"pose_id": 1, "pdb_path": str(filtered / "pose_001.pdb"), "cluster_id": 2},
+                    ],
+                }
+            )
+        )
+
+        Top9SelectionStage().run(ctx)
+        data = _json.loads((ctx.output_dir / "top_selection" / "top_selection.json").read_text())
+        assert Path(data["selected_poses"][0]["pdb_path"]).name == "pose_001.pdb"
+        assert data["selected_poses"][0]["ranking_score_type"] == "normalized_consensus"
+
+
+class TestScoringQCStage:
+    """Consensus scoring output contracts."""
+
+    def _context(self, sample_job_spec, tmp_path):
+        job = JobRequest(**sample_job_spec)
+        manifest = ManifestRecord(
+            job_id=job.job_id,
+            created_at=datetime.utcnow(),
+            input_hash="test",
+            git_commit="test",
+        )
+        return ExecutionContext(
+            job_spec=job,
+            working_dir=tmp_path / "work",
+            output_dir=tmp_path / "output",
+            manifest=manifest,
+        )
+
+    def test_scoring_writes_consensus_artifacts(self, sample_job_spec, tmp_path):
+        ctx = self._context(sample_job_spec, tmp_path)
+
+        filtered = ctx.output_dir / "filtered_poses"
+        filtered.mkdir(parents=True, exist_ok=True)
+        for i in range(3):
+            (filtered / f"pose_{i:03d}.pdb").write_text("ATOM\nTER\nEND\n")
+        (filtered / "scores.json").write_text(
+            json.dumps(
+                {
+                    "pose_000.pdb": {"lightdock_score": 5.0, "source_pose": "pose_001.pdb"},
+                    "pose_001.pdb": {"lightdock_score": 15.0, "source_pose": "pose_002.pdb"},
+                    "pose_002.pdb": {"lightdock_score": 25.0, "source_pose": "pose_003.pdb"},
+                }
+            )
+        )
+
+        stage = ScoringQCStage()
+        stage.run(ctx)
+        stage.verify(ctx)
+
+        scoring = ctx.output_dir / "scoring"
+        audit = json.loads((scoring / "consensus_scores.json").read_text())
+        assert audit["consensus_type"] == "normalized_consensus"
+        assert len(audit["rows"]) == 3
+        assert all(0.0 <= row["consensus_score"] <= 1.0 for row in audit["rows"])
+        assert (scoring / "ranking_audit.csv").exists()

@@ -8,6 +8,7 @@ Provides:
 """
 
 import json
+import math
 import shutil
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -912,26 +913,230 @@ class ScoringQCStage(StubStage):
 
     name = "scoring-qc"
     description = "Parse scores, compute consensus, QC checks"
+    CONSENSUS_TYPE = "normalized_consensus"
+
+    # Subset of PROJECT_PLAN consensus weights that are available from the
+    # current pipeline outputs. They are renormalized over present metrics.
+    METRIC_WEIGHTS = {
+        "rosetta_total_score": 0.30,  # lower is better
+        "interface_score": 0.25,  # lower is better
+        "lightdock_score": 0.15,  # higher is better
+    }
+
+    @staticmethod
+    def _robust_scale_to_unit(
+        values: dict[str, float],
+        *,
+        higher_is_better: bool,
+    ) -> tuple[dict[str, float], bool]:
+        """
+        Robustly normalize one metric into [0, 1], where higher is better.
+
+        Uses median/MAD scaling then sigmoid mapping:
+            z = (x - median) / (1.4826 * MAD + eps)
+            s = sigmoid(z)  # or sigmoid(-z) when lower is better
+
+        Returns:
+            (normalized_values, was_constant_metric)
+        """
+        if not values:
+            return {}, False
+
+        ordered = sorted(values.values())
+        n = len(ordered)
+        median = ordered[n // 2] if n % 2 == 1 else (ordered[n // 2 - 1] + ordered[n // 2]) / 2.0
+        abs_dev = sorted(abs(v - median) for v in ordered)
+        mad = abs_dev[n // 2] if n % 2 == 1 else (abs_dev[n // 2 - 1] + abs_dev[n // 2]) / 2.0
+        denom = 1.4826 * mad
+
+        if denom < 1e-12:
+            return dict.fromkeys(values, 0.5), True
+
+        normalized: dict[str, float] = {}
+        sign = 1.0 if higher_is_better else -1.0
+        for key, raw in values.items():
+            z = sign * ((raw - median) / denom)
+            z = max(-8.0, min(8.0, z))
+            normalized[key] = 1.0 / (1.0 + math.exp(-z))
+        return normalized, False
 
     def validate(self, ctx: ExecutionContext) -> None:
         """Check scoring prerequisites."""
         pass  # Flexible: scores may come from LightDock or FlexPepDock
 
-    def run(self, ctx: ExecutionContext) -> None:
+    def run(self, ctx: ExecutionContext) -> None:  # noqa: C901 (single-stage scoring pipeline)
         """Parse and compute consensus scores."""
         if ctx.dry_run:
             return
 
-        # In full implementation:
-        # - Parse LightDock scores from gso_*.out
-        # - Parse FlexPepDock scores from *.fasc
-        # - Compute consensus scores
-        # - Write scores.csv
-        pass
+        # Candidate poses: refined first, otherwise filtered rigid-body poses.
+        refined_dir = ctx.output_dir / "flexpeptide"
+        filtered_dir = ctx.output_dir / "filtered_poses"
+        refined_poses = sorted(refined_dir.glob("pose_*_refined.pdb")) if refined_dir.exists() else []
+        filtered_poses = sorted(filtered_dir.glob("pose_*.pdb")) if filtered_dir.exists() else []
+        pose_files = refined_poses if refined_poses else filtered_poses
+        if not pose_files:
+            ctx.manifest.warnings.append("No poses available for scoring")
+            return
+
+        rosetta_by_name = _load_refinement_scores(refined_dir)
+        lightdock_by_name = _load_lightdock_scores(filtered_dir)
+
+        # Interface score is optional in refinement output, so load it directly.
+        interface_by_name: dict[str, float] = {}
+        scores_file = refined_dir / "refinement_scores.json"
+        if scores_file.exists():
+            try:
+                data = json.loads(scores_file.read_text())
+                for pose in data.get("poses", []):
+                    refined_name = Path(pose.get("refined_pdb", "")).name
+                    interface_score = pose.get("interface_score")
+                    if refined_name and interface_score is not None:
+                        interface_by_name[refined_name] = float(interface_score)
+            except (json.JSONDecodeError, OSError, ValueError):
+                ctx.manifest.warnings.append("Could not parse interface scores from refinement output")
+
+        metric_values: dict[str, dict[str, float]] = {
+            "rosetta_total_score": {},
+            "interface_score": {},
+            "lightdock_score": {},
+        }
+
+        # Build raw metric table keyed by pose file name.
+        rows: dict[str, dict] = {}
+        for pose in pose_files:
+            pose_name = pose.name
+            row = {
+                "pose_name": pose_name,
+                "pdb_path": str(pose),
+                "metrics": {},
+            }
+
+            if pose_name in rosetta_by_name:
+                value = rosetta_by_name[pose_name]
+                row["metrics"]["rosetta_total_score"] = value
+                metric_values["rosetta_total_score"][pose_name] = value
+
+            if pose_name in interface_by_name:
+                value = interface_by_name[pose_name]
+                row["metrics"]["interface_score"] = value
+                metric_values["interface_score"][pose_name] = value
+
+            # Refined pose names are pose_000_refined.pdb; map back to filtered
+            # pose_000.pdb when necessary.
+            mapped_name = pose_name.replace("_refined", "")
+            if pose_name in lightdock_by_name:
+                value = lightdock_by_name[pose_name]
+                row["metrics"]["lightdock_score"] = value
+                metric_values["lightdock_score"][pose_name] = value
+            elif mapped_name in lightdock_by_name:
+                value = lightdock_by_name[mapped_name]
+                row["metrics"]["lightdock_score"] = value
+                metric_values["lightdock_score"][pose_name] = value
+
+            rows[pose_name] = row
+
+        normalized_metrics: dict[str, dict[str, float]] = {}
+        constants: list[str] = []
+        for metric, raw_values in metric_values.items():
+            if not raw_values:
+                continue
+            higher_is_better = metric == "lightdock_score"
+            normalized, was_constant = self._robust_scale_to_unit(
+                raw_values,
+                higher_is_better=higher_is_better,
+            )
+            normalized_metrics[metric] = normalized
+            if was_constant:
+                constants.append(metric)
+
+        if constants:
+            ctx.manifest.warnings.append(
+                "Constant-valued score metric(s) mapped to neutral 0.5: " + ", ".join(sorted(constants))
+            )
+
+        # Compute renormalized weighted consensus.
+        for pose_name, row in rows.items():
+            present_metrics = [m for m in self.METRIC_WEIGHTS if pose_name in normalized_metrics.get(m, {})]
+            weight_sum = sum(self.METRIC_WEIGHTS[m] for m in present_metrics)
+            if weight_sum <= 0:
+                row["consensus_score"] = None
+                row["consensus_type"] = self.CONSENSUS_TYPE
+                row["used_metrics"] = []
+                continue
+
+            consensus = 0.0
+            for metric in present_metrics:
+                weight = self.METRIC_WEIGHTS[metric] / weight_sum
+                consensus += weight * normalized_metrics[metric][pose_name]
+
+            row["normalized_metrics"] = {metric: normalized_metrics[metric][pose_name] for metric in present_metrics}
+            row["consensus_score"] = consensus
+            row["consensus_type"] = self.CONSENSUS_TYPE
+            row["used_metrics"] = present_metrics
+
+        scored_rows = [r for r in rows.values() if r.get("consensus_score") is not None]
+        if not scored_rows:
+            ctx.manifest.warnings.append("No usable score metrics for consensus ranking")
+            return
+
+        scored_rows.sort(key=lambda r: r["consensus_score"], reverse=True)
+
+        scoring_dir = ctx.output_dir / "scoring"
+        scoring_dir.mkdir(parents=True, exist_ok=True)
+
+        audit_path = scoring_dir / "consensus_scores.json"
+        audit = {
+            "consensus_type": self.CONSENSUS_TYPE,
+            "metric_weights": self.METRIC_WEIGHTS,
+            "rows": scored_rows,
+        }
+        audit_path.write_text(json.dumps(audit, indent=2))
+        ctx.manifest.add_artifact(
+            file_path=str(audit_path),
+            stage=self.name,
+            description="Normalized consensus scoring audit",
+            compute_hash=False,
+        )
+
+        csv_path = scoring_dir / "ranking_audit.csv"
+        csv_lines = ["rank,pose_name,consensus_score,rosetta_total_score,interface_score,lightdock_score,used_metrics"]
+        for rank, row in enumerate(scored_rows, 1):
+            metrics = row.get("metrics", {})
+            csv_lines.append(
+                ",".join(
+                    [
+                        str(rank),
+                        row["pose_name"],
+                        f"{row['consensus_score']:.6f}",
+                        str(metrics.get("rosetta_total_score", "")),
+                        str(metrics.get("interface_score", "")),
+                        str(metrics.get("lightdock_score", "")),
+                        "|".join(row.get("used_metrics", [])),
+                    ]
+                )
+            )
+        csv_path.write_text("\n".join(csv_lines) + "\n")
+        ctx.manifest.add_artifact(
+            file_path=str(csv_path),
+            stage=self.name,
+            description="Consensus ranking audit table",
+            compute_hash=False,
+        )
 
     def verify(self, ctx: ExecutionContext) -> None:
         """Verify scores were computed."""
-        pass  # Flexible
+        if ctx.dry_run:
+            return
+        scoring_dir = ctx.output_dir / "scoring"
+        if not scoring_dir.exists():
+            # No scoring is acceptable only when no poses were available.
+            if not (ctx.output_dir / "filtered_poses").exists() and not (ctx.output_dir / "flexpeptide").exists():
+                return
+            if not any(
+                "No usable score metrics" in w or "No poses available for scoring" in w for w in ctx.manifest.warnings
+            ):
+                raise ValueError("Scoring stage produced no output and no explicit warning")
 
 
 class RMSDClusteringStage(StubStage):
@@ -1086,6 +1291,29 @@ def _load_lightdock_scores(filtered_dir: Path) -> dict:
 # rigid-body LightDock score is never silently presented as a refined one.
 SCORE_TYPE_FLEXPEPDOCK = "flexpepdock_total_score"  # Rosetta REU, lower is better
 SCORE_TYPE_LIGHTDOCK = "lightdock_rigid_body"  # DFIRE-based, HIGHER is better
+SCORE_TYPE_CONSENSUS = "normalized_consensus"  # [0,1], HIGHER is better
+
+
+def _load_consensus_scores(scoring_dir: Path) -> dict:
+    """
+    Map each pose file name to its normalized consensus score.
+
+    Produced by ScoringQCStage in scoring/consensus_scores.json.
+    """
+    scores_file = scoring_dir / "consensus_scores.json"
+    if not scores_file.exists():
+        return {}
+    try:
+        data = json.loads(scores_file.read_text())
+    except (json.JSONDecodeError, OSError):
+        return {}
+    result: dict = {}
+    for row in data.get("rows", []):
+        pose_name = row.get("pose_name")
+        score = row.get("consensus_score")
+        if pose_name and score is not None:
+            result[pose_name] = float(score)
+    return result
 
 
 def _selection_sort_value(score: Optional[float], score_type: Optional[str]) -> float:
@@ -1126,6 +1354,7 @@ class Top9SelectionStage(StubStage):
         cluster_file = clustering_dir / "clusters.json"
         flexpeptide_dir = ctx.output_dir / "flexpeptide"
         filtered_dir = ctx.output_dir / "filtered_poses"
+        scoring_dir = ctx.output_dir / "scoring"
 
         # Join each candidate pose to a real score. Prefer the FlexPepDock refined
         # energy; when refinement was skipped, fall back to the rigid-body
@@ -1134,6 +1363,7 @@ class Top9SelectionStage(StubStage):
         # better-is conventions and different scales).
         refinement_by_name = _load_refinement_scores(flexpeptide_dir)
         lightdock_by_name = _load_lightdock_scores(filtered_dir)
+        consensus_by_name = _load_consensus_scores(scoring_dir)
 
         def resolve_score(pdb_path) -> tuple[Optional[float], Optional[str]]:
             name = Path(pdb_path).name
@@ -1143,9 +1373,17 @@ class Top9SelectionStage(StubStage):
                 return lightdock_by_name[name], SCORE_TYPE_LIGHTDOCK
             return None, None
 
+        def rank_key(pdb_path) -> float:
+            name = Path(pdb_path).name
+            consensus = consensus_by_name.get(name)
+            if consensus is not None:
+                # Consensus is "higher is better"; keep ascending sort contract.
+                return -consensus
+            raw_score, raw_type = resolve_score(pdb_path)
+            return _selection_sort_value(raw_score, raw_type)
+
         def sort_key(pdb_path) -> float:
-            score, score_type = resolve_score(pdb_path)
-            return _selection_sort_value(score, score_type)
+            return rank_key(pdb_path)
 
         top_n = ctx.job_spec.output.top_complexes
         num_clusters = 0
@@ -1163,7 +1401,16 @@ class Top9SelectionStage(StubStage):
             selected = []
             for p in ranked[:top_n]:
                 score, score_type = resolve_score(p)
-                selected.append({"pdb_path": str(p), "score": score, "score_type": score_type, "cluster_id": None})
+                selected.append(
+                    {
+                        "pdb_path": str(p),
+                        "score": score,
+                        "score_type": score_type,
+                        "cluster_id": None,
+                        "ranking_score": consensus_by_name.get(Path(p).name),
+                        "ranking_score_type": SCORE_TYPE_CONSENSUS if Path(p).name in consensus_by_name else None,
+                    }
+                )
         else:
             with open(cluster_file, "r") as f:
                 cluster_data = json.load(f)
@@ -1188,12 +1435,22 @@ class Top9SelectionStage(StubStage):
                         "cluster_id": int(cid),
                         "score": score,
                         "score_type": score_type,
+                        "ranking_score": consensus_by_name.get(Path(best["pdb_path"]).name),
+                        "ranking_score_type": (
+                            SCORE_TYPE_CONSENSUS if Path(best["pdb_path"]).name in consensus_by_name else None
+                        ),
                     }
                 )
 
             # Rank the representatives so rank 1 is the best binding mode overall,
             # then keep the top N.
             representatives.sort(key=lambda r: _selection_sort_value(r["score"], r.get("score_type")))
+            representatives.sort(
+                key=lambda r: (
+                    -r["ranking_score"] if r.get("ranking_score") is not None else float("inf"),
+                    _selection_sort_value(r["score"], r.get("score_type")),
+                )
+            )
             selected = representatives[:top_n]
 
         # Assign ranks after the final ordering is fixed.
@@ -1214,6 +1471,8 @@ class Top9SelectionStage(StubStage):
                     "pdb_path": item["pdb_path"],
                     "score": item["score"],
                     "score_type": item.get("score_type"),
+                    "ranking_score": item.get("ranking_score"),
+                    "ranking_score_type": item.get("ranking_score_type"),
                     "cluster_id": item["cluster_id"],
                 }
                 for item in selected
