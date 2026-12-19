@@ -292,6 +292,14 @@ $qa("[data-mode]").forEach((btn) => {
     const inputId = `${mode}-input`;
     show($(inputId));
 
+    // The structure-method row is shared by the two sequence-based peptide
+    // modes (single + CSV); a PDB upload already has coordinates, so hide it.
+    if (prefix === "peptide") {
+      const methodRow = $("peptide-method-row");
+      if (mode === "peptide-pdb") hide(methodRow);
+      else show(methodRow);
+    }
+
     // Update button states
     $qa(`[data-mode^="${prefix}-"]`).forEach((b) => {
       b.classList.remove("active");
@@ -911,7 +919,11 @@ async function submitBatch() {
   setHtml(
     $("submitInfo"),
     `✅ Submitted ${ok.length}/${peptides.length} peptide job(s) against the same receptor.<br>` +
-      [...receptor.notes, ...cfgNotes].map((n) => `<small>· ${n}</small>`).join("<br>") +
+      [
+        `Starting structure: ${structureMethodLabel(structureMethod)}`,
+        ...receptor.notes,
+        ...cfgNotes,
+      ].map((n) => `<small>· ${n}</small>`).join("<br>") +
       "<br>" +
       ok.map((r) => `<small>· ${r.name}: <code>${r.job_id}</code></small>`).join("<br>") +
       (failed.length
@@ -952,6 +964,23 @@ function progressBarHtml(job) {
   return `<div class="progress"><div class="${cls}" style="width:${pct}%"></div></div><small class="muted">${escapeHtml(label)}</small>`;
 }
 
+/** Compact Top 1–5 docking scores for a completed job in the history list. */
+function topScoresHtml(job) {
+  const scores = job.top_scores || [];
+  if (!scores.length) return "";
+  const hint = scoreHint(job.score_type || "");
+  const chips = scores
+    .map((s) => {
+      const v = s.score == null ? "—" : Number(s.score).toFixed(2);
+      return `<span class="score-chip"><span class="score-rank">#${s.rank}</span> ${v}</span>`;
+    })
+    .join("");
+  return (
+    `<div class="job-scores"><small class="muted">Top ${scores.length} docking score${hint}</small>` +
+    `<div class="score-chips">${chips}</div></div>`
+  );
+}
+
 // ── Jobs List ─────────────────────────────────────────
 let _jobsPollTimer = null;
 
@@ -981,6 +1010,7 @@ async function refreshJobs() {
                 <div class="job-id">Job ID: ${job.job_id}</div>
                 <div class="job-time">${created}</div>
                 ${progressBarHtml(job)}
+                ${status === "completed" ? topScoresHtml(job) : ""}
                 ${status === "failed" && job.error ? `<small class="error">${escapeHtml(job.error)}</small>` : ""}
               </div>
             </div>

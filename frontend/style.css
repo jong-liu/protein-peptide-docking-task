@@ -670,6 +670,37 @@ footer p {
 .progress-bar.done { background: var(--success); }
 .progress-bar.failed { background: var(--error); }
 
+/* ── Top 1–5 docking scores in the Job History list ── */
+.job-scores {
+  margin-top: 6px;
+}
+
+.score-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.score-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+}
+
+.score-chip .score-rank {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--primary);
+}
+
 .track-head {
   margin-bottom: 4px;
 }

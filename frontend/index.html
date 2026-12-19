@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Protein-Peptide Docking Platform</title>
   <script src="https://3Dmol.org/build/3Dmol-min.js"></script>
-  <link rel="stylesheet" href="./style.css?v=20261219esm" />
+  <link rel="stylesheet" href="./style.css?v=20261219scores" />
 </head>
 <body>
   <!-- Login overlay -->
@@ -133,18 +133,6 @@
               <label>Peptide sequence
                 <input id="peptideSeq" type="text" placeholder="RPKLGYAA (single peptide, ≤100 residues)" />
               </label>
-              <label>Starting structure (from sequence)
-                <select id="peptideStructureMethod">
-                  <option value="auto" selected>ESMFold predicted (recommended)</option>
-                  <option value="esmfold">ESMFold predicted (fail if unavailable)</option>
-                  <option value="extended">Extended backbone (PeptideBuilder)</option>
-                </select>
-              </label>
-              <small class="muted">
-                ESMFold predicts a folded starting conformation locally (on this server, nothing is sent out);
-                it falls back to an extended backbone if unavailable. A folded start usually fits the binding
-                site better than a forced-extended chain. Also applies to CSV batch sequences.
-              </small>
             </div>
             <div id="peptide-pdb-input" hidden>
               <label>Peptide PDB file
@@ -175,6 +163,22 @@ pep1,RPKLGYAA
 pep2,ACDEFGHIKL
 pep3,GWWRLALKGA</pre>
               <div id="csvPreview" class="muted"></div>
+            </div>
+            <!-- Shared by Enter sequence + CSV: how to model each sequence's 3D start.
+                 Hidden for the PDB-upload mode, which already supplies coordinates. -->
+            <div id="peptide-method-row">
+              <label>Starting structure (from sequence)
+                <select id="peptideStructureMethod">
+                  <option value="auto" selected>ESMFold predicted (recommended)</option>
+                  <option value="esmfold">ESMFold predicted (fail if unavailable)</option>
+                  <option value="extended">Extended backbone (PeptideBuilder)</option>
+                </select>
+              </label>
+              <small class="muted">
+                ESMFold predicts a folded starting conformation locally (on this server, nothing is sent out);
+                it falls back to an extended backbone if unavailable. A folded start usually fits the binding
+                site better than a forced-extended chain. Applies to both single sequence and CSV batch.
+              </small>
             </div>
             <input id="peptideChain" type="text" value="B" placeholder="Chain ID (default: B)" />
           </fieldset>
@@ -331,6 +335,6 @@ pep3,GWWRLALKGA</pre>
     </footer>
   </div>
 
-  <script src="./app.js?v=20261219esm"></script>
+  <script src="./app.js?v=20261219scores"></script>
 </body>
 </html>

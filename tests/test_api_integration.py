@@ -642,6 +642,31 @@ class TestResultStructureViewer:
         resp = api_client.get(f"/api/results/{job_id}/poses", headers=headers)
         assert resp.status_code == 400
 
+    def test_jobs_list_carries_top_scores(self, api_client, admin_token):
+        # The Job History list shows Top 1–5 docking scores inline, so a
+        # completed job's list entry must carry them without a poses fetch.
+        headers = {"Authorization": f"Bearer {admin_token}"}
+        job_id = self._mgr().create_job("someone", {"receptor": {}, "peptide": {}})
+        self._seed_complexes(job_id, ranks=(1, 2, 3, 4, 5, 6))
+
+        resp = api_client.get("/api/jobs", headers=headers)
+        assert resp.status_code == 200
+        entry = next(j for j in resp.json["jobs"] if j["job_id"] == job_id)
+        assert entry["score_type"] == "lightdock_rigid_body"
+        # Top 5 only, in rank order, each with its score.
+        assert [s["rank"] for s in entry["top_scores"]] == [1, 2, 3, 4, 5]
+        assert entry["top_scores"][0]["score"] == 9.0
+
+    def test_jobs_list_omits_top_scores_when_none(self, api_client, admin_token):
+        # A completed job with no ranked export must not grow a top_scores key.
+        headers = {"Authorization": f"Bearer {admin_token}"}
+        job_id = self._mgr().create_job("someone", {"receptor": {}, "peptide": {}})
+        self._mgr().update_job_status(job_id, "completed")
+
+        resp = api_client.get("/api/jobs", headers=headers)
+        entry = next(j for j in resp.json["jobs"] if j["job_id"] == job_id)
+        assert "top_scores" not in entry
+
     def test_viewer_requires_auth(self, api_client):
         assert api_client.get("/api/results/x/poses").status_code == 401
         assert api_client.get("/api/results/x/structure/1").status_code == 401

@@ -532,6 +532,15 @@ def list_jobs():
         user_id = None if user.get("role") == "admin" else user["user_id"]
         jobs = jobs_manager.list_jobs(user_id=user_id, limit=limit)
 
+        # Attach the Top 1–5 docking scores to each completed job so the Job
+        # History list can show them inline, without a per-job poses fetch.
+        for job in jobs:
+            if job.get("status") == "completed":
+                top_scores, score_type = _top_scores_for_job(job.get("job_id"))
+                if top_scores:
+                    job["top_scores"] = top_scores
+                    job["score_type"] = score_type
+
         return jsonify({"jobs": jobs, "count": len(jobs)}), 200
 
     except Exception as e:
@@ -757,6 +766,23 @@ def _resolve_result_poses(job_id):
                     }
                 )
     return "report", poses
+
+
+def _top_scores_for_job(job_id, n=5):
+    """Top-N (rank, score) pairs for a completed job, for the Job History list.
+
+    Reuses the same ranked source as the 3D viewer so the inline scores match
+    what View shows. Reads only small CSVs; returns ``([], "")`` when no ranked
+    poses are available (e.g. an older job without the export).
+    """
+    try:
+        _source, resolved = _resolve_result_poses(job_id)
+    except Exception:  # noqa: BLE001 - a bad result dir must not break the list
+        return [], ""
+    top = sorted(resolved, key=lambda p: p["rank"])[:n]
+    scores = [{"rank": p["rank"], "score": p["score"]} for p in top if p["score"] is not None]
+    score_type = top[0]["score_type"] if top else ""
+    return scores, score_type
 
 
 @app.route("/api/results/<job_id>/poses", methods=["GET"])
